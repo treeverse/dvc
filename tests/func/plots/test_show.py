@@ -299,16 +299,40 @@ def test_ignore_parsing_error(tmp_dir, dvc, run_copy_metrics):
 
 
 @pytest.mark.parametrize(
-    "file,path_kwargs",
+    "config,detail",
     [
-        (PROJECT_FILE, {"revision": "workspace", "endkey": "error"}),
+        ("plots:\n- train.csv\noops\n", "line 3"),
+        ("plots: 42\n", "expected a list"),
+    ],
+)
+def test_show_invalid_project_file(tmp_dir, dvc, config, detail, capsys):
+    (tmp_dir / PROJECT_FILE).write_text(config)
+
+    assert main(["plots", "show"]) == 0
+
+    error = capsys.readouterr().err
+    assert PROJECT_FILE in error
+    assert detail in error
+
+
+@pytest.mark.parametrize(
+    "file,path_kwargs,message",
+    [
+        (
+            PROJECT_FILE,
+            {"revision": "workspace", "endkey": "error"},
+            "Failed to load plot definitions for 'workspace'",
+        ),
         (
             "plot.yaml",
             {"revision": "workspace", "file": "plot.yaml", "endkey": "error"},
+            "DVC failed to load some plots for following revisions: 'workspace'.",
         ),
     ],
 )
-def test_log_errors(tmp_dir, scm, dvc, run_copy_metrics, file, path_kwargs, capsys):
+def test_log_errors(
+    tmp_dir, scm, dvc, run_copy_metrics, file, path_kwargs, message, capsys
+):
     metric = [{"val": 2}, {"val": 3}]
     (tmp_dir / "metric_t.yaml").dump(metric)
     run_copy_metrics(
@@ -317,19 +341,19 @@ def test_log_errors(tmp_dir, scm, dvc, run_copy_metrics, file, path_kwargs, caps
         plots=["plot.yaml"],
         single_stage=False,
         name="train",
+        commit="Add plot",
     )
     scm.tag("v1")
 
     with open(file, "a", encoding="utf-8") as fd:
         fd.write("\nMALFORMED!")
 
-    result = dvc.plots.show(onerror=onerror_collect)
+    result = dvc.plots.diff(revs=["v1", "workspace"], onerror=onerror_collect)
     _, error = capsys.readouterr()
 
     assert isinstance(get_plot(result, **path_kwargs), YAMLFileCorruptedError)
-    assert (
-        "DVC failed to load some plots for following revisions: 'workspace'." in error
-    )
+    assert get_plot(result, "v1", file="plot.yaml") == metric
+    assert message in error
 
 
 @pytest.mark.parametrize("ext", ["jpg", "svg"])
