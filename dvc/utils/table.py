@@ -3,7 +3,8 @@ from typing import TYPE_CHECKING, Any
 from rich.table import Table as RichTable
 
 if TYPE_CHECKING:
-    from rich.console import Console, ConsoleOptions
+    from rich.console import Console
+    from rich.table import Column
 
 
 class Table(RichTable):
@@ -11,60 +12,45 @@ class Table(RichTable):
         super().add_column(*args, **kwargs)
         self.columns[-1].collapse = collapse  # type: ignore[attr-defined]
 
-    def _calculate_column_widths(
-        self, console: "Console", options: "ConsoleOptions"
-    ) -> list[int]:
-        """Calculate the widths of each column, including padding, not
-        including borders.
+    def collapse_columns(self, console: "Console", max_width: int) -> None:
+        """Collapse optional columns from the right before Rich lays out the table."""
+        collapsible = [
+            i
+            for i, column in enumerate(self.columns)
+            if getattr(column, "collapse", False)
+        ]
+        if not collapsible:
+            return
 
-        Adjacent collapsed columns will be removed until there is only a single
-        truncated column remaining.
-        """
-        widths = super()._calculate_column_widths(console, options)
-        last_collapsed = -1
-        columns = self.columns
-        for i in range(len(columns) - 1, -1, -1):
-            if widths[i] == 0 and columns[i].collapse:  # type: ignore[attr-defined]
-                if last_collapsed >= 0:
-                    del widths[last_collapsed]
-                    del columns[last_collapsed]
-                    if self.box:
-                        options.max_width += 1
-                    for column in columns[last_collapsed:]:
-                        column._index -= 1
-                last_collapsed = i
-                padding = self._get_padding_width(i)
-                if (
-                    columns[i].overflow == "ellipsis"
-                    and (sum(widths) + padding) <= options.max_width
-                ):
-                    # Set content width to 1 (plus padding) if we can fit a
-                    # single unicode ellipsis in this column
-                    widths[i] = 1 + padding
-            else:
-                last_collapsed = -1
-        return widths
+        options = console.options.update_width(max_width)
+        widths = [
+            self._measure_column(console, options, column).maximum
+            for column in self.columns
+        ]
+        width = sum(widths) + self._extra_width
+        separator_width = 1 if self.box else 0
+        collapsed: set[int] = set()
+        for i in reversed(collapsible):
+            if width <= max_width:
+                break
 
-    def _collapse_widths(  # type: ignore[override]
-        self,
-        widths: list[int],
-        wrapable: list[bool],
-        max_width: int,
-    ) -> list[int]:
-        """Collapse columns right-to-left if possible to fit table into
-        max_width.
+            width -= widths[i] + separator_width
+            collapsed.add(i)
 
-        If table is still too wide after collapsing, rich's automatic overflow
-        handling will be used.
-        """
-        collapsible = [column.collapse for column in self.columns]  # type: ignore[attr-defined]
-        total_width = sum(widths)
-        excess_width = total_width - max_width
-        if any(collapsible):
-            for i in range(len(widths) - 1, -1, -1):
-                if collapsible[i]:
-                    excess_width -= widths[i]
-                    widths[i] = 0
-                    if excess_width <= 0:
-                        break
-        return super()._collapse_widths(widths, wrapable, max_width)
+        if not collapsed:
+            return
+
+        visible: list[Column] = []
+        for i, column in enumerate(self.columns):
+            if i in collapsed:
+                # Use spare space for one ellipsis per run of hidden columns.
+                marker_width = 1 + self._get_padding_width(i) + separator_width
+                if i - 1 in collapsed or width + marker_width > max_width:
+                    continue
+                width += marker_width
+                column.header = "…"
+                column._cells = ["…"] * self.row_count
+                column.width = 1
+            column._index = len(visible)
+            visible.append(column)
+        self.columns = visible
