@@ -172,7 +172,7 @@ def test_experiments_status(dvc, scm, mocker, capsys):
         {
             "rev": "8da9c339da30636261a3491a90aafdb760a4168f",
             "name": "I60",
-            "timestamp": datetime(2022, 6, 9, 20, 49, 43),  # noqa: DTZ001
+            "timestamp": datetime(2022, 6, 9, 20, 50, 43),  # noqa: DTZ001
             "status": "Running",
         },
     ]
@@ -184,9 +184,9 @@ def test_experiments_status(dvc, scm, mocker, capsys):
     assert cmd.run() == 0
     m.assert_called_once_with()
     log, _ = capsys.readouterr()
-    assert "Task     Name    Created       Status" in log
-    assert "c61a525  I40     Jun 09, 2022  Queued" in log
-    assert "8da9c33  I60     Jun 09, 2022  Running" in log
+    assert "c61a525  I40     Jun 09, 2022 08:49 PM  Queued" in log
+    assert "8da9c33  I60     Jun 09, 2022 08:50 PM  Running" in log
+    assert "Task     Name    Created                Status" in log
 
 
 def test_queue_logs(dvc, scm, mocker):
