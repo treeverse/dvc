@@ -4,6 +4,7 @@ from rich.table import Table as RichTable
 
 if TYPE_CHECKING:
     from rich.console import Console
+    from rich.table import Column
 
 
 class Table(RichTable):
@@ -39,7 +40,7 @@ class Table(RichTable):
         if not collapsed:
             return
 
-        visible = []
+        visible: list[Column] = []
         for i, column in enumerate(self.columns):
             if i in collapsed:
                 # Use spare space for one ellipsis per run of hidden columns.
