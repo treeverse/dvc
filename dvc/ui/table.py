@@ -126,9 +126,12 @@ def rich_table(
     for row, style in zip_longest(data, rs):
         table.add_row(*row, **(style or {}))
 
+    console = ui.rich_console
+    table.collapse_columns(console, SHOW_MAX_WIDTH if pager else console.width)
+
     stack = ExitStack()
     if pager:
-        stack.enter_context(console_width(table, ui.rich_console, SHOW_MAX_WIDTH))
+        stack.enter_context(console_width(table, console, SHOW_MAX_WIDTH))
         stack.enter_context(ui.pager())
 
     with stack:
