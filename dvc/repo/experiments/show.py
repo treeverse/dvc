@@ -302,6 +302,8 @@ def format_time(
     timestamp: Optional[datetime],
     fill_value: Optional[str] = "-",
     iso: bool = False,
+    *,
+    date_format: str = "%b %d, %Y",
     **kwargs,
 ) -> Optional[str]:
     if not timestamp:
@@ -311,7 +313,7 @@ def format_time(
     if timestamp.date() == date.today():  # noqa: DTZ011
         fmt = "%I:%M %p"
     else:
-        fmt = "%b %d, %Y"
+        fmt = date_format
     return timestamp.strftime(fmt)
 
 
