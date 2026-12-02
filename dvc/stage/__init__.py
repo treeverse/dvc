@@ -416,23 +416,29 @@ class Stage(params.StageParams):
             out.checkout(force=force)
             out.ignore()
 
-    @rwlocked(read=["deps"], write=["outs"])
     def reproduce(self, interactive=False, **kwargs) -> Optional["Stage"]:
         force = kwargs.get("force", False)
         allow_missing = kwargs.get("allow_missing", False)
-        pull = kwargs.get("pull", False)
         upstream = kwargs.pop("upstream", None)
-        if force:
-            pass
-        # Skip stages with missing data if otherwise unchanged
-        elif not self.changed(allow_missing, upstream):
+        # An unchanged stage can share the read locks taken by changed().
+        if not force and not self.changed(allow_missing, upstream):
             if not isinstance(self, PipelineStage) and self.is_data_source:
                 logger.info("'%s' didn't change, skipping", self.addressing)
             else:
                 logger.info("Stage '%s' didn't change, skipping", self.addressing)
             return None
+        return self._reproduce_changed(
+            interactive=interactive, upstream=upstream, **kwargs
+        )
+
+    @rwlocked(read=["deps"], write=["outs"])
+    def _reproduce_changed(
+        self, *, interactive, upstream, **kwargs
+    ) -> Optional["Stage"]:
+        force = kwargs.get("force", False)
+        pull = kwargs.get("pull", False)
         # Pull stages with missing data if otherwise unchanged
-        elif not self.changed(True, upstream) and pull:
+        if not force and not self.changed(True, upstream) and pull:
             try:
                 logger.info("Pulling data for %s", self)
                 self.repo.pull(self.addressing, jobs=kwargs.get("jobs"))

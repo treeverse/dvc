@@ -11,7 +11,9 @@ from dvc.cli import main
 from dvc.dvcfile import LOCK_FILE, PROJECT_FILE
 from dvc.exceptions import CyclicGraphError, ReproductionError
 from dvc.fs import system
+from dvc.lock import LockError
 from dvc.output import Output
+from dvc.rwlock import rwlock
 from dvc.stage import PipelineStage, Stage
 from dvc.stage.cache import RunCacheNotSupported
 from dvc.stage.exceptions import StageFileDoesNotExistError, StageNotFound
@@ -779,6 +781,31 @@ def test_repro_up_to_date(tmp_dir, dvc, copy_script):
     )
     ret = main(["repro", stage.addressing])
     assert ret == 0
+
+
+def test_repro_with_read_locked_upstream_output(tmp_dir, dvc, run_copy):
+    tmp_dir.gen("input.txt", "original")
+    run_copy("input.txt", "shared.txt", name="prepare")
+    consumer = run_copy("shared.txt", "result.txt", name="consumer")
+    (tmp_dir / "result.txt").unlink()
+
+    with rwlock(
+        dvc.tmp_dir,
+        dvc.fs,
+        "dvc repro other-consumer",
+        read=[os.fspath(tmp_dir / "shared.txt")],
+        write=[],
+        hardlink=False,
+    ):
+        assert dvc.reproduce(consumer.addressing, run_cache=False) == [consumer]
+        assert (tmp_dir / "result.txt").read_text(encoding="utf-8") == "original"
+
+        tmp_dir.gen("input.txt", "changed")
+        with pytest.raises(
+            ReproductionError, match="failed to reproduce 'prepare'"
+        ) as exc:
+            dvc.reproduce(consumer.addressing)
+        assert isinstance(exc.value.__cause__, LockError)
 
 
 def test_repro_dry_no_exec(tmp_dir, dvc):
