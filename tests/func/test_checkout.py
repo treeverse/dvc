@@ -486,6 +486,21 @@ def test_checkout_stats_on_failure(tmp_dir, dvc, scm):
     }
 
 
+@pytest.mark.parametrize("target", ["dir/subdir/missing", "dir/subdir"])
+def test_granular_checkout_failure_keeps_siblings(tmp_dir, dvc, target):
+    tmp_dir.dvc_gen({"dir": {"subdir": {"missing": "missing"}, "sibling": "keep"}})
+    missing = tmp_dir / "dir" / "subdir" / "missing"
+    out = load_file(dvc, "dir.dvc").stage.outs[0]
+    obj = out.get_obj(filter_info=str(missing))
+    remove(obj.path)
+    remove(missing)
+
+    with pytest.raises(CheckoutError, match="dir"):
+        dvc.checkout(target)
+
+    assert (tmp_dir / "dir" / "sibling").read_text() == "keep"
+
+
 def test_stats_on_added_file_from_tracked_dir(tmp_dir, dvc, scm):
     tmp_dir.dvc_gen(
         {"dir": {"subdir": {"file": "file"}, "other": "other"}},
