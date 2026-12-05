@@ -1060,3 +1060,17 @@ def test_checkout_rejects_symlink_entry_inside_directory_output_writing_outside(
         dvc.checkout(force=True)
 
     assert not (outside / "evil.bin").exists()
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_checkout_mixed_dvcfile_and_path_targets_with_untracked_file(
+    tmp_dir, dvc, force
+):
+    # https://github.com/treeverse/dvc/issues/11075
+    tmp_dir.dvc_gen({"dir": {"foo": "foo", "bar": "bar"}})
+    tmp_dir.dvc_gen("file", "file")
+    (tmp_dir / "dir" / "untracked").write_text("untracked")
+
+    dvc.checkout(["file.dvc", os.path.join("dir", "foo")], force=force)
+
+    assert (tmp_dir / "dir" / "foo").read_text() == "foo"
