@@ -129,6 +129,17 @@ def test_data_cloud_error_cli(dvc):
     assert main(["fetch", f])
 
 
+def test_push_no_default_remote_hint(tmp_dir, dvc, caplog):
+    tmp_dir.dvc_gen("foo", "foo")
+    with dvc.config.edit() as conf:
+        conf["remote"]["storage"] = {"url": os.fspath(tmp_dir / "storage")}
+
+    with caplog.at_level(logging.ERROR, logger="dvc"):
+        assert main(["push"]) == 1
+    assert "dvc push -r <remote name>" in caplog.text
+    assert "<command>" not in caplog.text
+
+
 def test_warn_on_outdated_stage(tmp_dir, dvc, local_remote, caplog):
     stage = dvc.run(outs=["bar"], cmd="echo bar > bar", name="gen-bar")
     dvc.push()

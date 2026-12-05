@@ -39,7 +39,7 @@ def _update_meta(index, **kwargs):
 
     stages = set()
     for remote_name, idx in worktree_view_by_remotes(index, push=True, **kwargs):
-        remote = index.repo.cloud.get_remote(remote_name)
+        remote = index.repo.cloud.get_remote(remote_name, "push")
 
         if not remote.fs.version_aware:
             continue
@@ -89,7 +89,7 @@ def push(  # noqa: PLR0913, PLR0917
     transferred_count = 0
 
     with suppress(NoRemoteError):
-        _remote = self.cloud.get_remote(name=remote)
+        _remote = self.cloud.get_remote(name=remote, command="push")
         if (
             _remote
             and (_remote.worktree or _remote.fs.version_aware)
