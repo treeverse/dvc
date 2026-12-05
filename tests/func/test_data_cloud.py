@@ -515,9 +515,7 @@ def test_pull_stats(tmp_dir, dvc, capsys, local_remote):
     assert out == "Everything is up to date.\n"
 
 
-def test_pull_missing_cache_no_up_to_date_message(
-    tmp_dir, dvc, capsys, local_remote
-):
+def test_pull_missing_cache_no_up_to_date_message(tmp_dir, dvc, capsys, local_remote):
     tmp_dir.dvc_gen("foo", "foo")
     clean(["foo"], dvc)
 
