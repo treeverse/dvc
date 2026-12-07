@@ -20,6 +20,7 @@ class CmdCommit(CmdBase):
                     with_deps=self.args.with_deps,
                     recursive=self.args.recursive,
                     force=self.args.force,
+                    allow_missing=self.args.allow_missing,
                     relink=self.args.relink,
                 )
             except DvcException:
@@ -64,6 +65,15 @@ def add_parser(subparsers, parent_parser):
         action="store_true",
         default=False,
         help="Commit cache for subdirectories of the specified directory.",
+    )
+    commit_parser.add_argument(
+        "--allow-missing",
+        action="store_true",
+        default=False,
+        help=(
+            "Skip dependencies and outputs that are missing from the workspace,"
+            " keeping their recorded hash values."
+        ),
     )
     commit_parser.add_argument(
         "--no-relink",

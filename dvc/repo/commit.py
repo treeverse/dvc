@@ -72,7 +72,7 @@ def commit(
             if force:
                 stage.save(allow_missing=allow_missing)
             else:
-                changes = stage.changed_entries()
+                changes = stage.changed_entries(allow_missing=allow_missing)
                 if any(changes):
                     prompt_to_commit(stage, changes, force=force)
                     stage.save(allow_missing=allow_missing)

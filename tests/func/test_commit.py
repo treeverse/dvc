@@ -8,6 +8,7 @@ from dvc.dvcfile import PROJECT_FILE, Lockfile, ProjectFile, SingleStageFile
 from dvc.fs import localfs
 from dvc.output import OutputDoesNotExistError
 from dvc.stage.exceptions import StageCommitError
+from dvc.utils.fs import remove
 
 
 def test_commit_recursive(tmp_dir, dvc):
@@ -222,6 +223,75 @@ def test_commit_no_exec_missing_out(tmp_dir, dvc):
 
     with pytest.raises(OutputDoesNotExistError):
         dvc.commit(stage.path, force=True)
+
+
+def test_commit_allow_missing(tmp_dir, dvc, mocker):
+    confirm = mocker.patch("dvc.prompt.confirm", return_value=True)
+    tmp_dir.dvc_gen("foo", "foo")
+    dvc.run(
+        name="copy",
+        cmd=["cp foo foo_copy1", "cp foo foo_copy2"],
+        deps=["foo"],
+        outs=["foo_copy1", "foo_copy2"],
+    )
+
+    def lock_outs():
+        lock = (tmp_dir / "dvc.lock").parse()
+        return {out["path"]: out["md5"] for out in lock["stages"]["copy"]["outs"]}
+
+    (tmp_dir / "foo_copy1").unlink()
+
+    (stage,) = dvc.commit("dvc.yaml", allow_missing=True)
+    expected = {
+        "foo_copy1": "acbd18db4cc2f85cedef654fccc4a4d8",
+        "foo_copy2": "acbd18db4cc2f85cedef654fccc4a4d8",
+    }
+    assert {out.def_path: out.hash_info.value for out in stage.outs} == expected
+    assert lock_outs() == expected
+    confirm.assert_not_called()
+
+    (tmp_dir / "foo_copy2").write_text("foobar", encoding="utf-8")
+    (stage,) = dvc.commit("dvc.yaml", allow_missing=True)
+    expected = {
+        "foo_copy1": "acbd18db4cc2f85cedef654fccc4a4d8",
+        "foo_copy2": "3858f62230ac3c915f300c664312c63f",
+    }
+    assert {out.def_path: out.hash_info.value for out in stage.outs} == expected
+    assert lock_outs() == expected
+    confirm.assert_called_once()
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_commit_allow_missing_data_not_pulled(tmp_dir, dvc, mocker, force):
+    mocker.patch("dvc.prompt.confirm", return_value=True)
+    tmp_dir.gen("train.py", "train")
+    tmp_dir.dvc_gen("data", "data")
+    dvc.run(
+        name="train", cmd="cp data model", deps=["data", "train.py"], outs=["model"]
+    )
+    before = (tmp_dir / "dvc.lock").parse()["stages"]["train"]
+
+    # as in a fresh clone where `dvc pull` was not run
+    (tmp_dir / "data").unlink()
+    (tmp_dir / "model").unlink()
+    remove(dvc.cache.local.path)
+    tmp_dir.gen("train.py", "train  # only a comment changed")
+
+    with pytest.raises(DependencyDoesNotExistError):
+        dvc.commit("train", force=force)
+
+    (stage,) = dvc.commit("train", force=force, allow_missing=True)
+
+    after = (tmp_dir / "dvc.lock").parse()["stages"]["train"]
+    deps_before = {dep["path"]: dep["md5"] for dep in before["deps"]}
+    deps_after = {dep["path"]: dep["md5"] for dep in after["deps"]}
+    assert deps_after["data"] == deps_before["data"]
+    assert deps_after["train.py"] != deps_before["train.py"]
+    assert after["outs"] == before["outs"]
+    assert not (tmp_dir / "data").exists()
+    assert not (tmp_dir / "model").exists()
+    with dvc.lock:
+        assert not stage.changed(allow_missing=True)
 
 
 def test_commit_pipeline_stage(tmp_dir, dvc, run_copy):
