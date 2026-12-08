@@ -17,6 +17,7 @@ from dvc.exceptions import (
     CollectCacheError,
     ConfirmRemoveError,
     DvcException,
+    FileTransferError,
     MergeError,
 )
 from dvc.log import logger
@@ -1016,7 +1017,13 @@ class Output:
             self.ignore()
 
     def transfer(
-        self, source, odb=None, jobs=None, update=False, no_progress_bar=False
+        self,
+        source,
+        odb=None,
+        jobs=None,
+        update=False,
+        no_progress_bar=False,
+        filter_info=None,
     ):
         if odb is None:
             odb = self.cache
@@ -1037,7 +1044,7 @@ class Output:
 
         upload = not (update and from_fs.isdir(from_info))
         jobs = jobs or min((from_fs.jobs, odb.fs.jobs))
-        staging, self.meta, obj = self._build(
+        staging, meta, obj = self._build(
             odb,
             from_info,
             from_fs,
@@ -1049,7 +1056,7 @@ class Output:
             desc=f"Transferring to {odb.fs.unstrip_protocol(odb.path)}",
             unit="file",
         ) as cb:
-            otransfer(
+            result = otransfer(
                 staging,
                 odb,
                 {obj.hash_info},
@@ -1058,7 +1065,19 @@ class Output:
                 shallow=False,
                 callback=cb,
             )
-
+        if filter_info is not None:
+            if result.failed:
+                raise FileTransferError(len(result.failed))
+            if self.hash_info and not odb.exists(self.hash_info.value):
+                # The tracked directory may still be in the local cache only.
+                result = otransfer(
+                    self.cache, odb, {self.hash_info}, jobs=jobs, shallow=False
+                )
+                if result.failed:
+                    raise FileTransferError(len(result.failed))
+            meta, obj = self.apply(filter_info, obj, meta, odb=odb)
+            add_update_tree(odb, obj)
+        self.meta = meta
         self.hash_info = obj.hash_info
         self.files = None
         return obj
@@ -1313,6 +1332,8 @@ class Output:
         path: str,
         obj: Union["Tree", "HashFile"],
         meta: "Meta",
+        *,
+        odb: Optional["HashFileDB"] = None,
     ) -> tuple["Meta", "Tree"]:
         from pygtrie import Trie
 
@@ -1320,7 +1341,11 @@ class Output:
         rel_key = tuple(self.fs.parts(self.fs.relpath(path, self.fs_path)))
 
         if self.hash_info:
-            tree = self.get_dir_cache()
+            tree = (
+                Tree.load(odb, self.hash_info)
+                if odb is not None
+                else self.get_dir_cache()
+            )
             if tree is None:
                 raise DvcException(f"could not read {self.hash_info.value!r}")
         else:
