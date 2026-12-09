@@ -23,6 +23,7 @@ from dvc.output import (
     OutputDoesNotExistError,
     OutputIsStageFileError,
 )
+from dvc.repo import Repo
 from dvc.stage import Stage
 from dvc.stage.exceptions import StageExternalOutputsError, StagePathNotFoundError
 from dvc.utils.fs import path_isin
@@ -870,7 +871,10 @@ def test_add_to_remote_inside_tracked_directory(
     shutil.rmtree(tmp_dir / "data")
     if not already_pushed:
         dvc.fs.remove(dvc.cache.local.path, recursive=True)
-    dvc.pull("data", remote="storage")
+    # A new Repo, as a later `dvc pull` would be: the cache ODB of `dvc` still
+    # remembers the directories that were just removed.
+    with Repo(os.fspath(tmp_dir)) as repo:
+        repo.pull("data", remote="storage")
     assert (tmp_dir / "data").read_text() == {"old": "original", "new": "added"}
 
 
