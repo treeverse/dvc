@@ -23,6 +23,7 @@ from dvc.output import (
     OutputDoesNotExistError,
     OutputIsStageFileError,
 )
+from dvc.repo import Repo
 from dvc.stage import Stage
 from dvc.stage.exceptions import StageExternalOutputsError, StagePathNotFoundError
 from dvc.utils.fs import path_isin
@@ -848,6 +849,46 @@ def test_add_to_remote_absolute(tmp_dir, make_tmp_dir, dvc, remote):
     tmp_bar = tmp_abs_dir / "bar"
     with pytest.raises(StageExternalOutputsError):
         dvc.add(str(tmp_foo), out=str(tmp_bar), to_remote=True)
+
+
+@pytest.mark.parametrize("already_pushed", [True, False])
+def test_add_to_remote_inside_tracked_directory(
+    tmp_dir, dvc, make_remote, already_pushed
+):
+    make_remote("storage", default=False)
+    tmp_dir.gen({"data": {"old": "original"}})
+    if already_pushed:
+        dvc.add("data", to_remote=True, remote="storage")
+    else:
+        dvc.add("data")
+    (tmp_dir / "data" / "old").unlink()
+    tmp_dir.gen({"data": {"new": "added"}})
+
+    (stage,) = dvc.add(os.path.join("data", "new"), to_remote=True, remote="storage")
+
+    assert stage.outs[0].meta.nfiles == 2
+    assert stage.outs[0].meta.size == len("originaladded")
+    shutil.rmtree(tmp_dir / "data")
+    if not already_pushed:
+        dvc.fs.remove(dvc.cache.local.path, recursive=True)
+    # A new Repo, as a later `dvc pull` would be: the cache ODB of `dvc` still
+    # remembers the directories that were just removed.
+    with Repo(os.fspath(tmp_dir)) as repo:
+        repo.pull("data", remote="storage")
+    assert (tmp_dir / "data").read_text() == {"old": "original", "new": "added"}
+
+
+def test_add_with_out_inside_tracked_directory(tmp_dir, dvc):
+    tmp_dir.dvc_gen({"data": {"old": "original"}})
+    tmp_dir.gen({"source": {"nested": "added"}, "data": {"old": "workspace edit"}})
+
+    (stage,) = dvc.add("source", out=os.path.join("data", "new"))
+
+    assert stage.outs[0].meta.nfiles == 2
+    assert (tmp_dir / "data").read_text() == {
+        "old": "workspace edit",
+        "new": {"nested": "added"},
+    }
 
 
 def test_add_to_cache_dir(tmp_dir, dvc, local_cloud):
