@@ -20,7 +20,11 @@ def command_tuples():
                 public_cmds = shtab.get_public_subcommands(positional)
                 for subcmd, subparser in positional.choices.items():
                     cmd = (*parents, subcmd)
-                    if subcmd in public_cmds:
+                    # Internal commands are hidden with add_help=False (cf.
+                    # hide_subparsers_from_help) and have no --help of their
+                    # own: `--help` is reported as an unrecognized argument
+                    # instead of printing help and exiting with code 0.
+                    if subcmd in public_cmds and subparser.add_help:
                         commands.append(cmd)
                     recurse_parser(subparser, cmd)
 
