@@ -550,6 +550,14 @@ class Stage(params.StageParams):
     def _changed_stage_entry(self) -> str:
         return f"'md5' of {self} changed."
 
+    def missing_entries(self) -> list[str]:
+        """Dependencies and outputs that are missing from the workspace."""
+        return [
+            str(entry)
+            for entry in (*self.deps, *self.outs)
+            if entry.workspace_status().get(str(entry)) == "deleted"
+        ]
+
     def changed_entries(self, allow_missing: bool = False) -> ChangedEntries:
         changed_deps = self._changed_entries(self.deps, allow_missing=allow_missing)
         changed_outs = self._changed_entries(self.outs, allow_missing=allow_missing)

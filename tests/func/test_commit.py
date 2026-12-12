@@ -294,6 +294,42 @@ def test_commit_allow_missing_data_not_pulled(tmp_dir, dvc, mocker, force):
         assert not stage.changed(allow_missing=True)
 
 
+def test_commit_allow_missing_prompt_lists_missing(tmp_dir, dvc, mocker):
+    confirm = mocker.patch("dvc.prompt.confirm", return_value=True)
+    tmp_dir.gen("foo", "foo")
+    dvc.run(name="copy", cmd="cp foo bar", deps=["foo"], outs=["bar"])
+    (tmp_dir / "bar").unlink()
+    tmp_dir.gen("foo", "foo changed")
+
+    dvc.commit("copy", allow_missing=True)
+
+    confirm.assert_called_once_with(
+        "dependencies ['foo'] of stage: 'copy' changed."
+        " ['bar'] is missing; the recorded hash values are kept."
+        " Are you sure you want to commit it?"
+    )
+    # the missing output is still reported, so the stage does not look up to date
+    assert dvc.status("copy") == {"copy": [{"changed outs": {"bar": "deleted"}}]}
+
+
+def test_commit_allow_missing_never_committed_out(tmp_dir, dvc, mocker):
+    mocker.patch("dvc.prompt.confirm", return_value=True)
+    tmp_dir.gen("foo", "foo")
+    dvc.stage.add(name="copy", cmd="cp foo bar", deps=["foo"], outs=["bar"])
+
+    with pytest.raises(OutputDoesNotExistError):
+        dvc.commit("copy")
+
+    (stage,) = dvc.commit("copy", allow_missing=True)
+
+    # there is no hash to keep: the output is recorded without one
+    assert stage.outs[0].hash_info.value is None
+    (out,) = (tmp_dir / "dvc.lock").parse()["stages"]["copy"]["outs"]
+    assert out["path"] == "bar"
+    assert "md5" not in out
+    assert dvc.status("copy") == {"copy": [{"changed outs": {"bar": "deleted"}}]}
+
+
 def test_commit_pipeline_stage(tmp_dir, dvc, run_copy):
     tmp_dir.gen("foo", "foo")
     stage = run_copy("foo", "bar", no_commit=True, name="copy-foo-bar")

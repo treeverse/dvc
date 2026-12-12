@@ -72,7 +72,7 @@ def add_parser(subparsers, parent_parser):
         default=False,
         help=(
             "Skip dependencies and outputs that are missing from the workspace,"
-            " keeping their recorded hash values."
+            " keeping their recorded hash values, if any."
         ),
     )
     commit_parser.add_argument(

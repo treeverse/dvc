@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from .index import IndexView
 
 
-def _prepare_message(stage, changes):
+def _prepare_message(stage, changes, missing=None):
     changed_deps, changed_outs, changed_stage = changes
     if changed_deps and changed_outs:
         msg = "dependencies {deps} and outputs {outs} of {stage} changed."
@@ -22,6 +22,10 @@ def _prepare_message(stage, changes):
     else:
         msg = "{stage_changed}"
 
+    if missing:
+        verb = "are" if len(missing) > 1 else "is"
+        msg += f" {{missing}} {verb} missing; the recorded hash values are kept."
+
     msg += " Are you sure you want to commit it?"
 
     kw = {
@@ -29,14 +33,15 @@ def _prepare_message(stage, changes):
         "deps": changed_deps,
         "outs": changed_outs,
         "stage_changed": changed_stage,
+        "missing": missing,
     }
     return msg.format_map(kw)
 
 
-def prompt_to_commit(stage, changes, force=False):
+def prompt_to_commit(stage, changes, force=False, missing=None):
     from dvc.stage.exceptions import StageCommitError
 
-    if not (force or prompt.confirm(_prepare_message(stage, changes))):
+    if not (force or prompt.confirm(_prepare_message(stage, changes, missing))):
         raise StageCommitError(
             f"unable to commit changed {stage}. Use `-f|--force` to force."
         )
@@ -74,7 +79,8 @@ def commit(
             else:
                 changes = stage.changed_entries(allow_missing=allow_missing)
                 if any(changes):
-                    prompt_to_commit(stage, changes, force=force)
+                    missing = stage.missing_entries() if allow_missing else None
+                    prompt_to_commit(stage, changes, force=force, missing=missing)
                     stage.save(allow_missing=allow_missing)
             stage.commit(
                 filter_info=stage_info.filter_info,
