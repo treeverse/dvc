@@ -108,4 +108,6 @@ class DuplicateStageName(DvcException):
 
 class InvalidStageName(DvcException):
     def __init__(self):
-        super().__init__("Stage name cannot contain punctuation characters.")
+        super().__init__(
+            "Stage name cannot contain punctuation or whitespace characters."
+        )
