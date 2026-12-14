@@ -203,6 +203,18 @@ class DvcIgnorePatterns(DvcIgnore):
             for name, value in match.groupdict().items()
         )
 
+    def _direct_exclusion(
+        self, path: str, pattern_map: dict[Optional[str], tuple[str, PatternInfo]]
+    ) -> Optional[PatternInfo]:
+        # _ignore checks each parent separately. An ancestor that was
+        # reopened cannot exclude this path, but a later alternative in
+        # the same combined regex may match the child directly.
+        for regex, info in reversed(pattern_map.values()):
+            match = re.match(regex, path)
+            if match and not self._matches_ancestor(match, info):
+                return info
+        return None
+
     def _find_matching_pattern(
         self, path: str, is_dir: bool
     ) -> tuple[bool, list[PatternInfo]]:
@@ -229,20 +241,13 @@ class DvcIgnorePatterns(DvcIgnore):
                     continue
                 if dir_only_pattern and not is_dir:
                     continue
+                return False, [inherited_negation or pattern_info]
             if inherited_negation is None:
-                return ignore, [pattern_info]
-            if not ignore:
-                return False, [inherited_negation]
-            # _ignore checks each parent separately. An ancestor that was
-            # reopened cannot exclude this path, but a later alternative in
-            # the same combined regex may match the child directly.
-            for regex, info in reversed(pattern_map.values()):
-                direct = re.match(regex, candidate)
-                if direct and not self._matches_ancestor(direct, info):
-                    return True, [info]
-        if inherited_negation is not None:
-            return False, [inherited_negation]
-        return False, []
+                return True, [pattern_info]
+            direct = self._direct_exclusion(candidate, pattern_map)
+            if direct is not None:
+                return True, [direct]
+        return False, [inherited_negation] if inherited_negation is not None else []
 
     def _ignore(self, path: str, is_dir: bool) -> tuple[bool, list[PatternInfo]]:
         parts = path.split("/")
