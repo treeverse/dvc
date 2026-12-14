@@ -233,6 +233,26 @@ def test_reinclude_directory_does_not_reinclude_its_descendants():
 
 
 @pytest.mark.parametrize(
+    "rules, child, excluded_by",
+    [
+        (["x/*", "x/**", "!x/main"], "other.py", "x/**"),
+        (["*.txt", "x/**", "!x/main"], "file.txt", "x/**"),
+        (["x/*", "*.txt", "!x/main"], "file.txt", "*.txt"),
+        (["x/*", "!x/main"], "other.py", None),
+        (["x/*", "!x/main/"], "other.py", None),
+    ],
+)
+def test_grouped_exclusions_after_reopening_parent(rules, child, excluded_by):
+    ignore = DvcIgnorePatterns(rules, os.sep, os.sep)
+    assert not ignore.matches(os.sep, join("x", "main"), True)
+    ignored, patterns = ignore.matches(
+        os.sep, join("x", "main", child), details=True
+    )
+    assert ignored is (excluded_by is not None)
+    assert [p.patterns for p in patterns] == [excluded_by or rules[-1]]
+
+
+@pytest.mark.parametrize(
     "pattern, directory",
     [
         ("foo", "foo"),

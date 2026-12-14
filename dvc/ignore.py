@@ -191,6 +191,20 @@ class DvcIgnorePatterns(DvcIgnore):
             result, _match = self._ignore(path, is_dir)
         return (result, _match) if details else result
 
+    @staticmethod
+    def _matches_ancestor(match: re.Match[str], info: PatternInfo) -> bool:
+        # Older pathspec versions mark the slash in X/** as a directory
+        # match too, even though the rule explicitly covers every descendant.
+        rule = info.patterns.removeprefix("!").rstrip("/")
+        if rule == "**" or rule.endswith("/**"):
+            return False
+        return any(
+            name.startswith("ps_d")
+            and value
+            and match.end(name) < len(match.string)
+            for name, value in match.groupdict().items()
+        )
+
     def _find_matching_pattern(
         self, path: str, is_dir: bool
     ) -> tuple[bool, list[PatternInfo]]:
@@ -201,34 +215,33 @@ class DvcIgnorePatterns(DvcIgnore):
         for pattern, ignore, dir_only_pattern, pattern_map in reversed(
             self.ignore_spec
         ):
-            if dir_only_pattern and not is_dir:
+            # A negated directory can still reopen a file's parent.
+            if dir_only_pattern and not is_dir and ignore:
                 continue
             # `X/**` begins below X, while an explicit `X/` matches X itself.
-            candidate = f"{path}/" if dir_only_pattern else path
+            candidate = f"{path}/" if dir_only_pattern and is_dir else path
             match = pattern.match(candidate)
             if not match:
                 continue
             group_name = match.lastgroup if ignore else None
             _regex, pattern_info = pattern_map[group_name]
-            if ignore and pattern_info.patterns.endswith("/**"):
-                return True, [pattern_info]
-            # Reopening an ancestor does not override a recursive exclude
-            # directly matching the descendant. Preserve other negation rules.
-            if (
-                not ignore
-                and not pattern_info.patterns.rstrip("/").endswith("/**")
-                and any(
-                    name.startswith("ps_d")
-                    and value
-                    and match.end(name) < len(candidate)
-                    for name, value in match.groupdict().items()
-                )
-            ):
-                inherited_negation = inherited_negation or pattern_info
-                continue
-            if inherited_negation is not None:
+            if not ignore:
+                if self._matches_ancestor(match, pattern_info):
+                    inherited_negation = inherited_negation or pattern_info
+                    continue
+                if dir_only_pattern and not is_dir:
+                    continue
+            if inherited_negation is None:
+                return ignore, [pattern_info]
+            if not ignore:
                 return False, [inherited_negation]
-            return ignore, [pattern_info]
+            # _ignore checks each parent separately. An ancestor that was
+            # reopened cannot exclude this path, but a later alternative in
+            # the same combined regex may match the child directly.
+            for regex, info in reversed(pattern_map.values()):
+                direct = re.match(regex, candidate)
+                if direct and not self._matches_ancestor(direct, info):
+                    return True, [info]
         if inherited_negation is not None:
             return False, [inherited_negation]
         return False, []
