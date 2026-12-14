@@ -199,9 +199,7 @@ class DvcIgnorePatterns(DvcIgnore):
         if rule == "**" or rule.endswith("/**"):
             return False
         return any(
-            name.startswith("ps_d")
-            and value
-            and match.end(name) < len(match.string)
+            name.startswith("ps_d") and value and match.end(name) < len(match.string)
             for name, value in match.groupdict().items()
         )
 
