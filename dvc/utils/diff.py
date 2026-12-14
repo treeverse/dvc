@@ -20,7 +20,17 @@ def _is_number(val):
 
 
 def _same_val(old, new):
-    return old == new and isinstance(old, bool) is isinstance(new, bool)
+    if isinstance(old, bool) or isinstance(new, bool):
+        return old == new and isinstance(old, bool) is isinstance(new, bool)
+    if isinstance(old, list) and isinstance(new, list):
+        return len(old) == len(new) and all(
+            _same_val(old_item, new_item) for old_item, new_item in zip(old, new)
+        )
+    if isinstance(old, dict) and isinstance(new, dict):
+        return old.keys() == new.keys() and all(
+            _same_val(old[key], new[key]) for key in old
+        )
+    return old == new
 
 
 def _diff_vals(old, new, with_unchanged):
