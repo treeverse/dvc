@@ -315,6 +315,19 @@ def test_show_invalid_project_file(tmp_dir, dvc, config, detail, capsys):
     assert detail in error
 
 
+def test_show_invalid_stage_plot_properties(tmp_dir, dvc, capsys):
+    plots = [{"scores.csv": [{"y": "train"}, {"y": "test"}]}]
+    (tmp_dir / PROJECT_FILE).dump(
+        {"stages": {"train": {"cmd": "train", "plots": plots}}}
+    )
+
+    assert main(["plots", "show"]) == 0
+
+    assert capsys.readouterr().err.splitlines() == [
+        "Expected dict for 'scores.csv', got: 'list'"
+    ]
+
+
 @pytest.mark.parametrize(
     "file,path_kwargs,message",
     [
