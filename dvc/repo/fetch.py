@@ -166,7 +166,15 @@ def fetch(  # noqa: PLR0913, PLR0917
 
     cache_key = (
         "fetch",
-        tokenize(sorted(idx.data_tree.hash_info.value for idx in indexes.values())),
+        tokenize(
+            sorted(
+                (
+                    idx.data_tree.hash_info.value,
+                    sorted(idx.data_keys.get("repo", ())),
+                )
+                for idx in indexes.values()
+            )
+        ),
     )
 
     with ui.progress(desc="Collecting", unit="entry", leave=True) as pb:
