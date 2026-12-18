@@ -4,7 +4,6 @@ from argparse import SUPPRESS, ArgumentParser
 from itertools import takewhile
 
 import pytest
-import shtab
 
 from dvc.cli import main
 from dvc.cli.parser import get_main_parser
@@ -17,10 +16,11 @@ def command_tuples():
     def recurse_parser(parser: ArgumentParser, parents: tuple[str, ...] = root) -> None:
         for positional in parser._get_positional_actions():
             if positional.help != SUPPRESS and isinstance(positional.choices, dict):
-                public_cmds = shtab.get_public_subcommands(positional)
                 for subcmd, subparser in positional.choices.items():
                     cmd = (*parents, subcmd)
-                    if subcmd in public_cmds:
+                    # hidden commands are created with add_help=False,
+                    # see dvc.cli.utils.hide_subparsers_from_help
+                    if subparser.add_help:
                         commands.append(cmd)
                     recurse_parser(subparser, cmd)
 
