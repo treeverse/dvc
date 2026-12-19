@@ -194,6 +194,8 @@ class Plots:
         recursive=False,
         onerror=None,
     ):
+        from dvc.ui import ui
+
         if onerror is None:
             onerror = onerror_collect
 
@@ -211,13 +213,24 @@ class Plots:
             _resolve_data_sources(data, short_rev, cache=True)
             result.update(data)
 
-        errored = errored_revisions(result)
-        if errored:
-            from dvc.ui import ui
+        partial_failures = []
+        for revision in errored_revisions(result):
+            error = result[revision]["definitions"].get("error")
+            if not isinstance(error, Exception):
+                partial_failures.append(revision)
+            elif revs is None:
+                ui.error_write(str(error))
+                if error.__cause__ is not None:
+                    ui.error_write(str(error.__cause__))
+            else:
+                ui.error_write(
+                    f"Failed to load plot definitions for '{revision}': {error}"
+                )
 
+        if partial_failures:
             ui.error_write(
                 "DVC failed to load some plots for following revisions: "
-                f"'{', '.join(errored)}'."
+                f"'{', '.join(partial_failures)}'."
             )
 
         return result
