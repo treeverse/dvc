@@ -23,10 +23,10 @@ class BasePathNotInCheckedPathException(DvcException):
 def contains_symlink_up_to(path: "StrPath", base_path: "StrPath"):
     from dvc.fs import system
 
-    base_path = os.path.normcase(os.fspath(base_path))
-    path = os.path.normcase(os.fspath(path))
+    base_path = os.path.normcase(os.path.normpath(os.fspath(base_path)))
+    path = os.path.normcase(os.path.normpath(os.fspath(path)))
 
-    if base_path not in path:
+    if path != base_path and not path_isin(path, base_path):
         raise BasePathNotInCheckedPathException(path, base_path)
 
     if path == base_path:
