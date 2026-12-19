@@ -193,7 +193,9 @@ def checkout(  # noqa: C901
         out_path = self.fs.join(self.root_dir, *key)
 
         if out_path in failed:
-            self.fs.remove(out_path, recursive=True)
+            # The parent output can also contain paths outside a granular checkout.
+            if key in view.data_keys.get("repo", ()):
+                self.fs.remove(out_path, recursive=True)
             continue
 
         self.state.save_link(out_path, self.fs)
