@@ -574,6 +574,27 @@ def test_pull_partial(tmp_dir, dvc, local_remote):
     assert (tmp_dir / "foo").read_text() == {"bar": {"baz": "baz"}}
 
 
+def test_pull_distinct_granular_targets_after_noop(tmp_dir, dvc):
+    (tmp_dir / "upstream").mkdir()
+    tmp_dir.add_remote(name="upstream", url="../upstream", default=True)
+    tmp_dir.dvc_gen({"dataset": {"a.jsonl": "first", "b.jsonl": "second"}})
+    dvc.push()
+    clean(["dataset"], dvc)
+
+    first = os.path.join("dataset", "a.jsonl")
+    second = os.path.join("dataset", "b.jsonl")
+    dvc.pull(first)
+    assert (tmp_dir / "dataset").read_text() == {"a.jsonl": "first"}
+    assert dvc.pull(first) == empty_pull
+
+    stats = dvc.pull(second)
+    assert stats["stats"]["fetched"] == 1
+    assert (tmp_dir / "dataset").read_text() == {
+        "a.jsonl": "first",
+        "b.jsonl": "second",
+    }
+
+
 def test_push_mixed_dvcfile_and_path_targets(tmp_dir, dvc, local_remote):
     # https://github.com/treeverse/dvc/issues/11075
     tmp_dir.dvc_gen({"dir": {"foo": "foo", "bar": "bar"}})
