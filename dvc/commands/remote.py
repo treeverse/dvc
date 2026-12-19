@@ -23,9 +23,6 @@ class CmdRemoteAdd(CmdRemote):
     def run(self):
         from dvc.config import ConfigError
 
-        if self.args.default:
-            ui.write(f"Setting '{self.args.name}' as a default remote.")
-
         with self.config.edit(self.args.level) as conf:
             if self.args.name in conf["remote"] and not self.args.force:
                 raise ConfigError(
@@ -36,6 +33,9 @@ class CmdRemoteAdd(CmdRemote):
             conf["remote"][self.args.name] = {"url": self.args.url}
             if self.args.default:
                 conf["core"]["remote"] = self.args.name
+
+        if self.args.default:
+            ui.write(f"Setting '{self.args.name}' as a default remote.")
 
         return 0
 
