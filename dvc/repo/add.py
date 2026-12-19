@@ -1,7 +1,7 @@
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, NamedTuple, Optional, Union
+from typing import TYPE_CHECKING, Optional, Union
 
 from dvc.exceptions import (
     CacheLinkError,
@@ -11,6 +11,7 @@ from dvc.exceptions import (
     OverlappingOutputPathsError,
 )
 from dvc.repo.scm_context import scm_context
+from dvc.repo.stage import StageInfo
 from dvc.ui import ui
 from dvc.utils import glob_targets, resolve_output, resolve_paths
 
@@ -20,11 +21,6 @@ if TYPE_CHECKING:
     from dvc.repo import Repo
     from dvc.stage import Stage
     from dvc.types import StrOrBytesPath
-
-
-class StageInfo(NamedTuple):
-    stage: "Stage"
-    output_exists: bool
 
 
 def find_targets(
@@ -62,7 +58,8 @@ def get_or_create_stage(
                 out=out, stage=stage, path=stage.relpath
             )
             raise DvcException(msg)
-        return StageInfo(stage, output_exists=True)
+        path = out_obj.fs.abspath(target)
+        return StageInfo(stage, path if path != out_obj.fs_path else None)
     except OutputNotFoundError:
         stage = repo.stage.create(
             single_stage=True,
@@ -72,7 +69,7 @@ def get_or_create_stage(
             outs=[out],
             force=force,
         )
-        return StageInfo(stage, output_exists=False)
+        return StageInfo(stage)
 
 
 OVERLAPPING_CHILD_FMT = (
@@ -157,28 +154,34 @@ def warn_link_failures() -> Iterator[list[str]]:
 
 
 def _add_transfer(
-    stage: "Stage",
+    stage_info: StageInfo,
     source: str,
     remote: Optional[str] = None,
     to_remote: bool = False,
     jobs: Optional[int] = None,
     force: bool = False,
 ) -> None:
+    stage, filter_info = stage_info
     odb = None
     if to_remote:
         odb = stage.repo.cloud.get_remote_odb(remote, "add")
-    stage.transfer(source, odb=odb, to_remote=to_remote, jobs=jobs, force=force)
+    stage.transfer(
+        source,
+        odb=odb,
+        to_remote=to_remote,
+        jobs=jobs,
+        force=force,
+        filter_info=filter_info,
+    )
     stage.dump()
 
 
 def _add(
     stage: "Stage",
-    source: Optional[str] = None,
+    path: Optional[str] = None,
     no_commit: bool = False,
     relink: bool = True,
 ) -> None:
-    out = stage.outs[0]
-    path = out.fs.abspath(source) if source else None
     try:
         stage.add_outs(path, no_commit=no_commit, relink=relink)
     except CacheLinkError:
@@ -223,19 +226,16 @@ def add(
 
     if to_remote or out:
         assert len(stages_with_targets) == 1, "multiple targets are unsupported"
-        (source, (stage, _)) = next(iter(stages_with_targets.items()))
-        _add_transfer(stage, source, remote, to_remote, jobs=remote_jobs, force=force)
-        return [stage]
+        source, stage_info = next(iter(stages_with_targets.items()))
+        _add_transfer(
+            stage_info, source, remote, to_remote, jobs=remote_jobs, force=force
+        )
+        return [stage_info.stage]
 
     with warn_link_failures() as link_failures:
-        for source, (stage, output_exists) in progress_iter(stages_with_targets):
+        for _, (stage, path) in progress_iter(stages_with_targets):
             try:
-                _add(
-                    stage,
-                    source if output_exists else None,
-                    no_commit=no_commit,
-                    relink=relink,
-                )
+                _add(stage, path, no_commit=no_commit, relink=relink)
             except CacheLinkError:
                 link_failures.append(stage.relpath)
     return stages

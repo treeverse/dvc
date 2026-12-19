@@ -408,12 +408,13 @@ class Stage(params.StageParams):
         to_remote: bool = False,
         jobs: Optional[int] = None,
         force: bool = False,
+        filter_info: Optional[str] = None,
     ) -> None:
         assert len(self.outs) == 1
         (out,) = self.outs
-        out.transfer(source, odb=odb, jobs=jobs)
+        out.transfer(source, odb=odb, jobs=jobs, filter_info=filter_info)
         if not to_remote:
-            out.checkout(force=force)
+            out.checkout(force=force, filter_info=filter_info)
             out.ignore()
 
     @rwlocked(read=["deps"], write=["outs"])
