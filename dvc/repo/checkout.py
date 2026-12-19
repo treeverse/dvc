@@ -187,13 +187,15 @@ def checkout(  # noqa: C901
         )
 
     out_changes = _build_out_changes(view, diff.changes)
+    selected_keys = view.data_keys.get("repo", ())
 
     typ_map = {ADD: "added", DELETE: "deleted", MODIFY: "modified"}
     for key, (typ, _stats) in out_changes.items():
         out_path = self.fs.join(self.root_dir, *key)
 
         if out_path in failed:
-            self.fs.remove(out_path, recursive=True)
+            if key in selected_keys:
+                self.fs.remove(out_path, recursive=True)
             continue
 
         self.state.save_link(out_path, self.fs)
