@@ -574,6 +574,20 @@ def test_pull_partial(tmp_dir, dvc, local_remote):
     assert (tmp_dir / "foo").read_text() == {"bar": {"baz": "baz"}}
 
 
+def test_pull_partial_after_noop(tmp_dir, dvc, local_remote):
+    tmp_dir.dvc_gen({"dir": {"one": "first", "two": "second"}})
+    dvc.push()
+    clean(["dir"], dvc)
+
+    first = os.path.join("dir", "one")
+    second = os.path.join("dir", "two")
+    assert dvc.pull(first)["stats"]["fetched"] == 2
+    assert dvc.pull(first)["stats"]["fetched"] == 0
+
+    assert dvc.pull(second)["stats"]["fetched"] == 1
+    assert (tmp_dir / "dir").read_text() == {"one": "first", "two": "second"}
+
+
 def test_push_mixed_dvcfile_and_path_targets(tmp_dir, dvc, local_remote):
     # https://github.com/treeverse/dvc/issues/11075
     tmp_dir.dvc_gen({"dir": {"foo": "foo", "bar": "bar"}})
