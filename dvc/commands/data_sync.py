@@ -177,7 +177,10 @@ def add_parser(subparsers, _parent_parser):
         "--force",
         action="store_true",
         default=False,
-        help="Do not prompt when removing working directory files.",
+        help=(
+            "Overwrite or remove files in DVC-tracked outputs whose contents "
+            "are not in the cache, instead of failing."
+        ),
     )
     pull_parser.add_argument(
         "-d",
