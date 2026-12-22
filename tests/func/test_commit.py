@@ -373,3 +373,21 @@ def test_commit_multiple_files(tmp_dir, dvc, mocker):
         any_order=True,
     )
     assert dvc.status() == {}
+
+
+def test_commit_relinks_unprotected_dir_files_with_fallback(tmp_dir, dvc):
+    from dvc.fs import system
+
+    tmp_dir.gen({"dir": {"f1": "one", "f2": "two"}})
+    dvc.cache.local.cache_types = ["hardlink", "copy"]
+    (stage,) = dvc.add("dir")
+    assert system.is_hardlink("dir/f1")
+    assert system.is_hardlink("dir/f2")
+
+    dvc.unprotect("dir")
+    assert not system.is_hardlink("dir/f1")
+    assert not system.is_hardlink("dir/f2")
+
+    dvc.commit(stage.path, force=True)
+    assert system.is_hardlink("dir/f1")
+    assert system.is_hardlink("dir/f2")

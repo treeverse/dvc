@@ -1,6 +1,7 @@
 import filecmp
 import os
 import shutil
+import sys
 from copy import deepcopy
 from textwrap import dedent
 
@@ -1296,3 +1297,44 @@ def test_repro_external_outputs(tmp_dir, dvc, local_workspace, persist):
     assert (local_workspace / "foo").read_text() == "foo"
     assert (local_workspace / "bar").read_text() == "foo"
     assert not (local_workspace / "cache").exists()
+
+
+def test_repro_persist_relinks_unchanged_files(tmp_dir, dvc):
+    tmp_dir.gen(
+        {
+            "seed": "x",
+            "gen.py": (
+                "from pathlib import Path\n"
+                "s = Path('seed').read_text().strip()\n"
+                "d = Path('data')\n"
+                "d.mkdir(exist_ok=True)\n"
+                "(d / 'changed.bin').write_text(s + '-changed')\n"
+                "(d / 'unchanged.bin').write_text('constant')\n"
+            ),
+        }
+    )
+    dvc.cache.local.cache_types = ["hardlink", "copy"]
+    dvc.run(
+        name="persist-dir",
+        cmd=f'"{sys.executable}" gen.py',
+        deps=["gen.py", "seed"],
+        outs_persist=["data"],
+    )
+
+    assert system.is_hardlink("data/changed.bin")
+    assert system.is_hardlink("data/unchanged.bin")
+
+    tmp_dir.gen("seed", "y")
+    dvc.reproduce(["persist-dir"])
+
+    assert system.is_hardlink("data/changed.bin")
+    assert system.is_hardlink("data/unchanged.bin")
+
+
+def test_repro_fallback_to_copy_does_not_fail_relink(tmp_dir, dvc):
+    tmp_dir.gen("dir/file", "content")
+    dvc.cache.local.cache_types = ["reflink", "copy"]
+    dvc.add("dir")
+    assert not system.is_hardlink("dir/file")
+    dvc.add("dir")
+    assert not system.is_hardlink("dir/file")
