@@ -359,7 +359,7 @@ def test_ignore_unignore_from_git_example(tmp_dir, dvc, scm):
 @pytest.mark.parametrize(
     "bad_pattern",
     [
-        "!",   # bare negation — normalises to nothing
+        "!",  # bare negation — normalises to nothing
         "! ",  # bare negation with trailing space
         "\\",  # bare backslash
     ],
@@ -378,9 +378,7 @@ def test_dvcignore_degenerate_pattern_does_not_crash(bad_pattern, mocker):
     root = os.path.abspath(os.path.join(os.path.sep, "repo"))
     dvcignore_path = os.path.join(root, ".dvcignore")
 
-    mocker.patch.object(
-        localfs, "open", mocker.mock_open(read_data=bad_pattern + "\n")
-    )
+    mocker.patch.object(localfs, "open", mocker.mock_open(read_data=bad_pattern + "\n"))
     # Must not raise:
     ignore = DvcIgnorePatterns.from_file(dvcignore_path, localfs, ".dvcignore")
 
