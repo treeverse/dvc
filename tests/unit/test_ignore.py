@@ -354,3 +354,34 @@ def test_ignore_unignore_from_git_example(tmp_dir, dvc, scm):
         ("foo", ["bar"], []),
         (join("foo", "bar"), [], ["myfile"]),
     ]
+
+
+@pytest.mark.parametrize(
+    "bad_pattern",
+    [
+        "!",  # bare negation — normalises to nothing
+        "! ",  # bare negation with trailing space
+        "\\",  # bare backslash
+    ],
+)
+def test_dvcignore_degenerate_pattern_does_not_crash(bad_pattern, mocker):
+    """DvcIgnorePatterns must silently skip patterns that pathspec cannot compile.
+
+    git accepts '!', '! ', and '\\' in .gitignore without error; DVC should do
+    the same instead of raising an unexpected exception (gh-11104).
+    """
+    from dvc.fs import localfs
+
+    # On Windows, os.path.join(os.path.sep, "repo") produces "\repo" which
+    # pathlib treats as relative (no drive letter).  os.path.abspath gives a
+    # drive-qualified path ("C:\repo") that is absolute on every platform.
+    root = os.path.abspath(os.path.join(os.path.sep, "repo"))
+    dvcignore_path = os.path.join(root, ".dvcignore")
+
+    mocker.patch.object(localfs, "open", mocker.mock_open(read_data=bad_pattern + "\n"))
+    # Must not raise:
+    ignore = DvcIgnorePatterns.from_file(dvcignore_path, localfs, ".dvcignore")
+
+    # The degenerate pattern matches nothing — ordinary files must not be hidden.
+    assert not ignore.matches(root, "data.txt")
+    assert not ignore.matches(root, "some_dir", is_dir=True)
