@@ -372,7 +372,10 @@ def test_dvcignore_degenerate_pattern_does_not_crash(bad_pattern, mocker):
     """
     from dvc.fs import localfs
 
-    root = os.path.join(os.path.sep, "repo")
+    # On Windows, os.path.join(os.path.sep, "repo") produces "\repo" which
+    # pathlib treats as relative (no drive letter).  os.path.abspath gives a
+    # drive-qualified path ("C:\repo") that is absolute on every platform.
+    root = os.path.abspath(os.path.join(os.path.sep, "repo"))
     dvcignore_path = os.path.join(root, ".dvcignore")
 
     mocker.patch.object(
