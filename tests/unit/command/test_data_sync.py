@@ -15,7 +15,9 @@ def test_push_no_remote_hint_contains_push(mocker, dvc):
         raise NoRemoteError("no remote")
 
     mocker.patch.object(dvc.cloud, "get_remote", side_effect=_fake_get_remote)
-    mocker.patch.object(dvc.cloud, "get_remote_odb", side_effect=NoRemoteError("no remote"))
+    mocker.patch.object(
+        dvc.cloud, "get_remote_odb", side_effect=NoRemoteError("no remote")
+    )
     mocker.patch.object(dvc.stage_cache, "push", return_value=[])
 
     with pytest.raises(Exception):
