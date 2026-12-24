@@ -1,5 +1,6 @@
 import hashlib
 import os
+import shutil
 
 import pytest
 
@@ -760,3 +761,22 @@ def test_diff_granular(tmp_dir, dvc, scm):
         "not in cache": [],
         "renamed": [],
     }
+
+
+def test_unchanged_file_in_dir_migrated_from_dvc2(tmp_dir, scm, dvc):
+    tmp_dir.dvc_gen({"dir": {"1": "1", "2": "2"}})
+    # DVC 2.x used the same md5 values, without a "hash" field in the .dvc file
+    shutil.copytree(dvc.cache.repo.path, dvc.cache.legacy.path, dirs_exist_ok=True)
+    dvcfile = (tmp_dir / "dir.dvc").parse()
+    del dvcfile["outs"][0]["hash"]
+    (tmp_dir / "dir.dvc").dump(dvcfile)
+    scm.add_commit(["dir.dvc", ".gitignore"], message="added with DVC 2.x")
+
+    tmp_dir.dvc_gen({"dir": {"3": "3"}}, commit="add a file with DVC 3.x")
+
+    assert dvc.diff("HEAD~1", "HEAD", targets=[os.path.join("dir", "1")]) == {}
+    result = dvc.diff("HEAD~1", "HEAD")
+    assert result["added"] == [
+        {"path": os.path.join("dir", "3"), "hash": digest("3")},
+    ]
+    assert [entry["path"] for entry in result["modified"]] == [os.path.join("dir", "")]

@@ -22,6 +22,13 @@ def _hash(entry):
     return None
 
 
+def _same_hash(change):
+    # DVC 2.x and 3.x hashes have different names, so an unchanged file is also
+    # a MODIFY when its output was migrated between the two revisions.
+    old_hash = _hash(change.old)
+    return old_hash is not None and old_hash == _hash(change.new)
+
+
 def _diff(old, new, data_keys, with_missing=False):
     from dvc_data.index.diff import ADD, DELETE, MODIFY, RENAME
     from dvc_data.index.diff import diff as idiff
@@ -63,7 +70,7 @@ def _diff(old, new, data_keys, with_missing=False):
             ret["deleted"].append(
                 {"path": _path(change.old), "hash": _hash(change.old)}
             )
-        elif change.typ == MODIFY:
+        elif change.typ == MODIFY and not _same_hash(change):
             ret["modified"].append(
                 {
                     "path": _path(change.old),
