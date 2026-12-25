@@ -1,5 +1,32 @@
+import pytest
+
 from dvc.cli import parse_args
 from dvc.commands.data_sync import CmdDataFetch, CmdDataPull, CmdDataPush
+from dvc.config import NoRemoteError
+from dvc.repo.push import push
+
+
+def test_push_no_remote_hint_contains_push(mocker, dvc):
+    """When push has no default remote, the hint should say 'dvc push -r', not 'dvc <command> -r' (gh-11163)."""
+    captured_commands = []
+
+    def _fake_get_remote(name=None, command="<command>"):
+        captured_commands.append(command)
+        raise NoRemoteError("no remote")
+
+    mocker.patch.object(dvc.cloud, "get_remote", side_effect=_fake_get_remote)
+    mocker.patch.object(
+        dvc.cloud, "get_remote_odb", side_effect=NoRemoteError("no remote")
+    )
+    mocker.patch.object(dvc.stage_cache, "push", return_value=[])
+
+    with pytest.raises(Exception):
+        push(dvc)
+
+    assert "push" in captured_commands, (
+        "get_remote must be called with command='push' so the NoRemoteError "
+        "hint says 'dvc push -r <remote>' not 'dvc <command> -r <remote>'"
+    )
 
 
 def test_fetch(mocker, dvc):
