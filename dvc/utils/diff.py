@@ -15,15 +15,33 @@ def _parse(raw):
         return raw
 
 
+def _is_number(val):
+    return isinstance(val, (int, float)) and not isinstance(val, bool)
+
+
+def _same_val(old, new):
+    if isinstance(old, bool) or isinstance(new, bool):
+        return old == new and isinstance(old, bool) is isinstance(new, bool)
+    if isinstance(old, list) and isinstance(new, list):
+        return len(old) == len(new) and all(
+            _same_val(old_item, new_item) for old_item, new_item in zip(old, new)
+        )
+    if isinstance(old, dict) and isinstance(new, dict):
+        return old.keys() == new.keys() and all(
+            _same_val(old[key], new[key]) for key in old
+        )
+    return old == new
+
+
 def _diff_vals(old, new, with_unchanged):
     if isinstance(new, list) and isinstance(old, list) and len(old) == len(new) == 1:
         return _diff_vals(old[0], new[0], with_unchanged)
 
-    if not with_unchanged and old == new:
+    if not with_unchanged and _same_val(old, new):
         return {}
 
     res = {"old": old, "new": new}
-    if isinstance(new, (int, float)) and isinstance(old, (int, float)):
+    if _is_number(new) and _is_number(old):
         res["diff"] = new - old
 
     return res
