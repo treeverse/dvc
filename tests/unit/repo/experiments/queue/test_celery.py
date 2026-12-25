@@ -251,3 +251,25 @@ def test_queue_status(test_queue, scm, mocker):
             "timestamp": datetime(2022, 8, 4, 0, 0, 0),  # noqa: DTZ001
         },
     ]
+
+
+def test_queue_status_missing_stash_commit(dvc, scm, mocker):
+    queue = dvc.experiments.celery_queue
+    missing = mocker.Mock(stash_rev="f" * 40)
+    missing.name = "old"
+    current = mocker.Mock(stash_rev=scm.get_rev())
+    current.name = "recent"
+    mocker.patch.object(
+        queue, "iter_failed", return_value=[(missing, None), (current, None)]
+    )
+
+    stale, valid = queue.status()
+
+    assert stale == {
+        "rev": missing.stash_rev,
+        "name": "old",
+        "timestamp": None,
+        "status": "Failed",
+    }
+    assert valid["rev"] == current.stash_rev
+    assert valid["timestamp"] is not None

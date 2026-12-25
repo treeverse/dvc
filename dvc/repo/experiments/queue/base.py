@@ -176,10 +176,17 @@ class BaseStashQueue(ABC):
         """Show the status of exp tasks in queue"""
         from datetime import datetime
 
+        from scmrepo.exceptions import SCMError
+
         result: list[dict[str, Optional[str]]] = []
 
-        def _get_timestamp(rev: str) -> datetime:
-            commit = self.scm.resolve_commit(rev)
+        def _get_timestamp(rev: str) -> Optional[datetime]:
+            try:
+                commit = self.scm.resolve_commit(rev)
+            except SCMError:
+                # A task record can outlive its stash commit.
+                logger.debug("Could not get creation time for '%s'", rev, exc_info=True)
+                return None
             return datetime.fromtimestamp(commit.commit_time)  # noqa: DTZ006
 
         def _format_entry(
