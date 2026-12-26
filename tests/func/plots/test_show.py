@@ -91,6 +91,18 @@ def test_show_non_plot(tmp_dir, scm, use_dvc):
     assert get_plot(plots, "workspace", file="metric.json") == metric
 
 
+@pytest.mark.parametrize("filename,sep", [("loss.csv", ","), ("loss.tsv", "\t")])
+def test_show_no_header(tmp_dir, dvc, filename, sep):
+    tmp_dir.gen(filename, f"0{sep}0.9\n1{sep}0.7\n")
+
+    result = dvc.plots.show(targets=[filename], props={"header": False})
+
+    assert get_plot(result, "workspace", file=filename) == [
+        {"0": "0", "1": "0.9"},
+        {"0": "1", "1": "0.7"},
+    ]
+
+
 def test_show_non_plot_and_plot_with_params(tmp_dir, scm, dvc, run_copy_metrics):
     metric = [{"first_val": 100, "val": 2}, {"first_val": 200, "val": 3}]
     (tmp_dir / "metric.json").dump_json(metric, sort_keys=True)
