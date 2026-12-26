@@ -965,3 +965,36 @@ def test_checkout_mixed_dvcfile_and_path_targets_with_untracked_file(
     dvc.checkout(["file.dvc", os.path.join("dir", "foo")], force=force)
 
     assert (tmp_dir / "dir" / "foo").read_text() == "foo"
+
+
+def test_checkout_with_deps_subdir(tmp_dir, dvc):
+    # https://github.com/treeverse/dvc/issues/9543
+    tmp_dir.dvc_gen({"deps": {"foo": "foo", "bar": "bar"}})
+    dvc.stage.add(
+        name="copy-foo",
+        cmd="echo foo",
+        deps=[os.path.join("deps", "foo")],
+        outs=[os.path.join("outs", "foo")],
+    )
+    dvc.stage.add(
+        name="copy-bar",
+        cmd="echo bar",
+        deps=[os.path.join("deps", "bar")],
+        outs=[os.path.join("outs", "bar")],
+    )
+    tmp_dir.gen({"outs": {"foo": "foo", "bar": "bar"}})
+    dvc.commit("copy-foo", force=True)
+    dvc.commit("copy-bar", force=True)
+
+    shutil.rmtree(tmp_dir / "deps")
+    shutil.rmtree(tmp_dir / "outs")
+
+    stats = dvc.checkout(["copy-foo"], with_deps=True)
+    assert stats == empty_checkout | {
+        "added": [os.path.join("deps", ""), os.path.join("outs", "foo")],
+        "stats": empty_stats | {"added": 2},
+    }
+    assert (tmp_dir / "deps" / "foo").read_text() == "foo"
+    assert not (tmp_dir / "deps" / "bar").exists()
+    assert (tmp_dir / "outs" / "foo").read_text() == "foo"
+    assert not (tmp_dir / "outs" / "bar").exists()

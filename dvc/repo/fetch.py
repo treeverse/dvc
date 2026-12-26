@@ -97,6 +97,76 @@ def _collect_indexes(  # noqa: PLR0913, PLR0917
     return indexes
 
 
+def _cache_repo_import_tree(out: "Output") -> bool:
+    from dvc.exceptions import DvcException
+    from dvc_data.hashfile.db import add_update_tree
+    from dvc_data.hashfile.hash import hash_file
+    from dvc_data.hashfile.meta import Meta
+    from dvc_data.hashfile.tree import Tree
+
+    if not out.cache or not out.hash_info or not out.hash_info.value:
+        return False
+    if out.cache.exists(out.hash_info.value):
+        return False
+
+    dep = out.stage.deps[0]
+    hash_name = out.hash_name
+    tree = Tree()
+    try:
+        for root, _, files in dep.fs.walk(dep.fs_path, detail=True):
+            rel_root = (
+                ()
+                if dep.fs.normpath(root) == dep.fs_path
+                else dep.fs.relparts(root, dep.fs_path)
+            )
+            for name, info in files.items():
+                dvc_info = info.get("dvc_info")
+                entry = dvc_info.get("entry") if isinstance(dvc_info, dict) else None
+                file_hi = entry.hash_info if entry else None
+                file_meta = (
+                    entry.meta if entry else Meta.from_info(info, dep.fs.protocol)
+                )
+                if not file_hi or file_hi.name != hash_name:
+                    if dvc_info is not None:
+                        return False
+                    file_path = dep.fs.join(root, name)
+                    file_meta, file_hi = hash_file(
+                        file_path, dep.fs, hash_name, info=info
+                    )
+                tree.add((*rel_root, name), file_meta, file_hi)
+
+        tree.digest(name=hash_name)
+        if (tree.hash_info.name, tree.hash_info.value) != (
+            out.hash_info.name,
+            out.hash_info.value,
+        ):
+            return False
+        add_update_tree(out.cache, tree)
+    except (DvcException, OSError, ValueError):
+        logger.debug("failed to cache dir object for import '%s'", out, exc_info=True)
+        return False
+    return True
+
+
+def _cache_missing_import_trees(indexes: dict) -> bool:
+    cached = False
+    for idx in indexes.values():
+        for out in idx.outs:
+            if not (
+                out.stage.is_repo_import
+                and out.use_cache
+                and out.hash_info
+                and out.hash_info.isdir
+            ):
+                continue
+            ws, key = out.index_key
+            if key in idx.data_keys.get(ws, set()):
+                continue
+            if _cache_repo_import_tree(out):
+                cached = True
+    return cached
+
+
 @locked
 def fetch(  # noqa: PLR0913, PLR0917
     self: "Repo",
@@ -195,7 +265,8 @@ def fetch(  # noqa: PLR0913, PLR0917
             for fs_index in data:
                 fs_index.close()
 
-    if fetch_transferred:
+    cached_import_trees = _cache_missing_import_trees(indexes)
+    if fetch_transferred or cached_import_trees:
         # NOTE: dropping cached index to force reloading from newly saved cache
         self.drop_data_index()
 
