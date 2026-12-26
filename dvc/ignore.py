@@ -63,7 +63,16 @@ class DvcIgnorePatterns(DvcIgnore):
 
         regex_pattern_list: list[tuple[str, bool, bool, PatternInfo]] = []
         for count, pattern_info in enumerate(pattern_infos):
-            regex, ignore = GitIgnoreSpecPattern.pattern_to_regex(pattern_info.patterns)
+            try:
+                regex, ignore = GitIgnoreSpecPattern.pattern_to_regex(
+                    pattern_info.patterns
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug(
+                    "Skipping invalid .dvcignore pattern %r",
+                    pattern_info.patterns,
+                )
+                continue
             if regex is not None and ignore is not None:
                 self.pattern_list.append(pattern_info)
                 regex = regex.replace(f"<{_DIR_MARK}>", f"<{_DIR_MARK}{count}>")
