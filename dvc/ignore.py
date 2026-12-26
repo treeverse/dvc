@@ -191,37 +191,63 @@ class DvcIgnorePatterns(DvcIgnore):
             result, _match = self._ignore(path, is_dir)
         return (result, _match) if details else result
 
+    @staticmethod
+    def _matches_ancestor(match: re.Match[str], info: PatternInfo) -> bool:
+        # Older pathspec versions mark the slash in X/** as a directory
+        # match too, even though the rule explicitly covers every descendant.
+        rule = info.patterns.removeprefix("!").rstrip("/")
+        if rule == "**" or rule.endswith("/**"):
+            return False
+        return any(
+            name.startswith("ps_d") and value and match.end(name) < len(match.string)
+            for name, value in match.groupdict().items()
+        )
+
+    def _direct_exclusion(
+        self, path: str, pattern_map: dict[Optional[str], tuple[str, PatternInfo]]
+    ) -> Optional[PatternInfo]:
+        # _ignore checks each parent separately. An ancestor that was
+        # reopened cannot exclude this path, but a later alternative in
+        # the same combined regex may match the child directly.
+        for regex, info in reversed(pattern_map.values()):
+            match = re.match(regex, path)
+            if match and not self._matches_ancestor(match, info):
+                return info
+        return None
+
     def _find_matching_pattern(
         self, path: str, is_dir: bool
     ) -> tuple[bool, list[PatternInfo]]:
-        paths = [path]
-        if is_dir and not path.endswith("/"):
-            paths.append(f"{path}/")
+        if is_dir:
+            path = path.rstrip("/")
 
+        inherited_negation: Optional[PatternInfo] = None
         for pattern, ignore, dir_only_pattern, pattern_map in reversed(
             self.ignore_spec
         ):
-            if dir_only_pattern and not is_dir:
+            # A negated directory can still reopen a file's parent.
+            if dir_only_pattern and not is_dir and ignore:
                 continue
-            for p in paths:
-                match = pattern.match(p)
-                if not match:
+            # `X/**` begins below X, while an explicit `X/` matches X itself.
+            candidate = f"{path}/" if dir_only_pattern and is_dir else path
+            match = pattern.match(candidate)
+            if not match:
+                continue
+            group_name = match.lastgroup if ignore else None
+            _regex, pattern_info = pattern_map[group_name]
+            if not ignore:
+                if self._matches_ancestor(match, pattern_info):
+                    inherited_negation = inherited_negation or pattern_info
                     continue
-                if ignore:
-                    group_name, _match = next(
-                        (
-                            (name, _match)
-                            for name, _match in match.groupdict().items()
-                            if name.startswith("rule_") and _match is not None
-                        )
-                    )
-                else:
-                    # unignored patterns are not combined with `|`,
-                    # so there are no groups.
-                    group_name = None
-                _regex, pattern_info = pattern_map[group_name]
-                return ignore, [pattern_info]
-        return False, []
+                if dir_only_pattern and not is_dir:
+                    continue
+                return False, [inherited_negation or pattern_info]
+            if inherited_negation is None:
+                return True, [pattern_info]
+            direct = self._direct_exclusion(candidate, pattern_map)
+            if direct is not None:
+                return True, [direct]
+        return False, [inherited_negation] if inherited_negation is not None else []
 
     def _ignore(self, path: str, is_dir: bool) -> tuple[bool, list[PatternInfo]]:
         parts = path.split("/")
