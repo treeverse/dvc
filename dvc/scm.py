@@ -2,7 +2,7 @@
 
 import os
 from collections.abc import Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from functools import partial
 from typing import TYPE_CHECKING, Literal, Optional, Union, overload
 
@@ -112,6 +112,29 @@ def SCM(root_dir, *, search_parent_directories=True, no_scm=False):
         if no_scm:
             return NoSCM(root_dir, _raise_not_implemented_as=NoSCMError)
         return Git(root_dir, search_parent_directories=search_parent_directories)
+
+
+def is_ignored_dir(scm: Union["Git", "NoSCM"], path: str) -> bool:
+    """Return whether Git can skip this directory while walking the worktree."""
+    from scmrepo.git.backend.base import NoGitBackendError
+
+    from dvc.utils import relpath
+
+    if not isinstance(scm, Git):
+        return False
+
+    # "data/*" matches "data/" but a negation can still include files inside.
+    with suppress(NotImplementedError):
+        manager = scm.dulwich.ignore_manager
+        if hasattr(manager, "may_prune_directory"):
+            return manager.may_prune_directory(relpath(path, scm.root_dir))
+
+    # Before Dulwich 1.2.16, prefer a backend that can check the directory
+    # by name. Dulwich alone needs a trailing slash for directory-only rules.
+    others = [name for name in scm.backends if name != "dulwich"]
+    with suppress(NoGitBackendError):
+        return scm.is_ignored(path, backends=others)
+    return scm.is_ignored(f"{path}{os.sep}")
 
 
 class TqdmGit(Tqdm):

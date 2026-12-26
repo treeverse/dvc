@@ -58,6 +58,7 @@ def collect_files(
     """
     from dvc.dvcfile import is_valid_filename
     from dvc.exceptions import DvcException
+    from dvc.scm import is_ignored_dir
     from dvc.utils import relpath
 
     scm = repo.scm
@@ -76,8 +77,7 @@ def collect_files(
 
     def is_out_or_ignored(root: str, directory: str) -> bool:
         dir_path = f"{root}{sep}{directory}"
-        # trailing slash needed to check if a directory is gitignored
-        return dir_path in outs or is_ignored(f"{dir_path}{sep}")
+        return dir_path in outs or (is_local_fs and is_ignored_dir(scm, dir_path))
 
     walk_iter = repo.dvcignore.walk(fs, repo.root_dir, followlinks=False)
     if logger.isEnabledFor(logging.TRACE):  # type: ignore[attr-defined]
