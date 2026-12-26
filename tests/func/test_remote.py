@@ -49,6 +49,16 @@ def test_remote_overwrite(dvc):
     assert main(["remote", "add", "-f", remote_name, remote_url]) == 0
 
 
+def test_remote_add_default_message(dvc, capsys):
+    args = ["remote", "add", "--default", "storage", "s3://bucket/name"]
+    message = "Setting 'storage' as a default remote."
+
+    assert main(args) == 0
+    assert message in capsys.readouterr().out
+    assert main(args) == 251
+    assert message not in capsys.readouterr().out
+
+
 def test_referencing_other_remotes(dvc):
     assert main(["remote", "add", "foo", "ssh://localhost/"]) == 0
     assert main(["remote", "add", "bar", "remote://foo/dvc-storage"]) == 0
