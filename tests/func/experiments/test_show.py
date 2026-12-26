@@ -243,6 +243,30 @@ def test_show_failed_experiment(tmp_dir, scm, dvc, failed_exp_stage, test_queue)
     }
 
 
+@pytest.mark.parametrize("count", [2, 90])
+def test_show_no_pager_keeps_visible_columns(
+    tmp_dir, scm, dvc, capsys, monkeypatch, count
+):
+    monkeypatch.setenv("COLUMNS", "80")
+    (tmp_dir / "dvc.yaml").dump({"metrics": ["scores.json"]})
+    (tmp_dir / "scores.json").dump({f"score_{i:02d}": i + 100 for i in range(count)})
+    (tmp_dir / "params.yaml").dump({"batch": 32})
+    scm.add(["dvc.yaml", "scores.json", "params.yaml"])
+    scm.commit("add experiment data")
+
+    assert main(["exp", "show", "--no-pager"]) == 0
+    output = capsys.readouterr().out
+    assert "Experiment" in output
+    lines = output.splitlines()
+    header = next(line.split() for line in lines if "Experiment" in line)
+    workspace = next(line.split() for line in lines if "workspace" in line)
+    assert workspace[header.index("score_00")] == "100"
+    assert workspace[header.index("batch")] == "32"
+    assert "score_01" in header
+    assert "score_89" not in header
+    assert all(len(line) <= 80 for line in lines)
+
+
 def test_show_filter(tmp_dir, scm, dvc, capsys, copy_script):
     capsys.readouterr()
 
