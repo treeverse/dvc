@@ -800,3 +800,83 @@ def test_loads_single_file(tmp_dir, dvc, local_remote, mocker):
 
     assert dvc.fetch("bar.dvc") == 1
     spy.assert_called_with(bar_dvcfile)
+
+
+def test_fetch_and_checkout_import_subdir(tmp_dir, dvc, scm, erepo_dir, local_remote):
+    # https://github.com/treeverse/dvc/issues/9543
+    with erepo_dir.chdir():
+        erepo_dir.dvc_gen({"deps": {"foo": "foo", "bar": "bar"}}, commit="add deps")
+        erepo_dir.gen({"gdir": {"foo": "gfoo", "bar": "gbar"}})
+        erepo_dir.scm_add(["gdir"], commit="add gdir")
+        # Add a dvc.yaml-produced directory containing git-tracked .gitignore.
+        erepo_dir.gen(
+            {
+                "outs": {
+                    "foo": "out-foo",
+                    "bar": "out-bar",
+                    ".gitignore": "/foo\n/bar\n",
+                }
+            }
+        )
+        erepo_dir.scm_add(["outs/.gitignore"], commit="add outs gitignore")
+        erepo_dir.dvc.stage.add(name="make-foo", cmd="echo foo", outs=["outs/foo"])
+        erepo_dir.dvc.stage.add(name="make-bar", cmd="echo bar", outs=["outs/bar"])
+        erepo_dir.dvc.commit("make-foo", force=True)
+        erepo_dir.dvc.commit("make-bar", force=True)
+        erepo_dir.scm_add(["dvc.yaml", "dvc.lock"], commit="add outs stages")
+
+    dvc.imp(os.fspath(erepo_dir), "deps")
+    dvc.imp(os.fspath(erepo_dir), "outs")
+    dvc.imp(os.fspath(erepo_dir), "gdir")
+    dvc.stage.add(
+        name="next-foo",
+        cmd="echo next-foo",
+        deps=["outs/foo"],
+        outs=["next/foo"],
+    )
+    dvc.stage.add(
+        name="next-bar",
+        cmd="echo next-bar",
+        deps=["outs/bar"],
+        outs=["next/bar"],
+    )
+    tmp_dir.gen({"next": {"foo": "next-out-foo", "bar": "next-out-bar"}})
+    dvc.commit("next-foo", force=True)
+    dvc.commit("next-bar", force=True)
+    dvc.push(["outs.dvc", "dvc.yaml"])
+
+    # 1. Direct fetch + checkout of a subpath inside a DVC-tracked dir import.
+    shutil.rmtree(tmp_dir / "deps")
+    dvc.cache.local.clear()
+    assert dvc.fetch([os.path.join("deps", "foo")]) == 1
+    assert dvc.checkout([os.path.join("deps", "foo")]) == empty_checkout | {
+        "added": [os.path.join("deps", "")],
+        "stats": {"added": 1, "deleted": 0, "modified": 0},
+    }
+    assert (tmp_dir / "deps" / "foo").read_text() == "foo"
+    assert not (tmp_dir / "deps" / "bar").exists()
+
+    # 2. Direct fetch + checkout of a subpath inside a Git-tracked dir import.
+    shutil.rmtree(tmp_dir / "gdir")
+    dvc.cache.local.clear()
+    assert dvc.fetch([os.path.join("gdir", "foo")]) == 1
+    assert dvc.checkout([os.path.join("gdir", "foo")]) == empty_checkout | {
+        "added": [os.path.join("gdir", "")],
+        "stats": {"added": 1, "deleted": 0, "modified": 0},
+    }
+    assert (tmp_dir / "gdir" / "foo").read_text() == "gfoo"
+    assert not (tmp_dir / "gdir" / "bar").exists()
+
+    # 3. fetch/checkout --with-deps on a mixed Git+DVC imported directory.
+    shutil.rmtree(tmp_dir / "outs")
+    shutil.rmtree(tmp_dir / "next")
+    dvc.cache.local.clear()
+    assert dvc.fetch(["next-foo"], with_deps=True) == 2
+    assert dvc.checkout(["next-foo"], with_deps=True) == empty_checkout | {
+        "added": [os.path.join("outs", ""), os.path.join("next", "foo")],
+        "stats": {"added": 2, "deleted": 0, "modified": 0},
+    }
+    assert (tmp_dir / "outs" / "foo").read_text() == "out-foo"
+    assert not (tmp_dir / "outs" / "bar").exists()
+    assert (tmp_dir / "next" / "foo").read_text() == "next-out-foo"
+    assert not (tmp_dir / "next" / "bar").exists()

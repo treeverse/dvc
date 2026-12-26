@@ -424,3 +424,60 @@ def test_gitignored_file_try_collect_granular_for_dvc_yaml_files(
 
     with pytest.raises(FileIsGitIgnored):
         dvc.stage.collect_granular("bar")
+
+
+def test_collect_granular_with_deps_subdir(tmp_dir, dvc):
+    # https://github.com/treeverse/dvc/issues/9543
+    (deps_stage,) = tmp_dir.dvc_gen({"deps": {"foo": "foo", "bar": "bar"}})
+    stage_foo = dvc.stage.add(
+        name="copy-foo",
+        cmd="echo foo",
+        deps=[os.path.join("deps", "foo")],
+        outs=[os.path.join("outs", "foo")],
+    )
+    dvc.stage.add(
+        name="copy-bar",
+        cmd="echo bar",
+        deps=[os.path.join("deps", "bar")],
+        outs=[os.path.join("outs", "bar")],
+    )
+
+    assert dvc.stage.collect_granular("copy-foo", with_deps=True) == [
+        (stage_foo, None),
+        (deps_stage, os.path.join(tmp_dir, "deps", "foo")),
+    ]
+
+    # Multi-output upstream stage: keep subpath filter on d2 even if d3 is whole.
+    multi = dvc.stage.add(
+        name="make-multi",
+        cmd="echo multi",
+        outs=["d2", "d3"],
+        force=True,
+    )
+    tmp_dir.gen({"d2": {"x": "x", "y": "y"}, "d3": "d3"})
+    dvc.commit("make-multi", force=True)
+    consumer = dvc.stage.add(
+        name="consume-multi",
+        cmd="echo consume",
+        deps=[os.path.join("d2", "x"), "d3"],
+        outs=["final"],
+    )
+    assert dvc.stage.collect_granular("consume-multi", with_deps=True) == [
+        (consumer, None),
+        (multi, os.path.join(tmp_dir, "d2", "x")),
+        (multi, os.path.join(tmp_dir, "d3")),
+    ]
+
+    # When both the whole output and a subpath are requested, whole output wins.
+    deps_whole = dvc.stage.add(
+        name="consume-whole-deps",
+        cmd="echo whole",
+        deps=[os.path.join("deps", "foo"), "deps"],
+        outs=["whole-out"],
+    )
+    assert dvc.stage.collect_granular("consume-whole-deps", with_deps=True) == [
+        (deps_whole, None),
+        (deps_stage, None),
+    ]
+    view = dvc.index.targets_view(["copy-foo", "consume-whole-deps"], with_deps=True)
+    assert ("deps",) in view.data_keys["repo"]

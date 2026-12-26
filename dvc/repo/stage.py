@@ -37,6 +37,88 @@ StageIter = Iterable["Stage"]
 StageSet = set["Stage"]
 
 
+def _match_dep_outs(
+    stage: "Stage",
+    dep_stage: "Stage",
+    dep_outs: dict[str, Optional[set[str]]],
+) -> bool:
+    from dvc.dependency import DatasetDependency
+
+    matched_any = False
+    for dep in stage.deps:
+        if isinstance(dep, DatasetDependency):
+            continue
+        for out in dep_stage.outs:
+            if dep.protocol != out.protocol:
+                continue
+            if out.fs.isin(dep.fs_path, out.fs_path):
+                matched_any = True
+                subpaths = dep_outs.get(out.fs_path)
+                if out.fs_path not in dep_outs:
+                    dep_outs[out.fs_path] = {dep.fs_path}
+                elif subpaths is not None:
+                    subpaths.add(dep.fs_path)
+            elif dep.fs_path == out.fs_path or out.fs.isin(out.fs_path, dep.fs_path):
+                matched_any = True
+                dep_outs[out.fs_path] = None
+    return matched_any
+
+
+def _flatten_partial_outs(
+    partial_outs: dict["Stage", dict[str, Optional[set[str]]]],
+) -> list[StageInfo]:
+    result: list[StageInfo] = []
+    for stage, outs_map in partial_outs.items():
+        paths: set[str] = set()
+        for out_path, subpaths in outs_map.items():
+            if subpaths is None:
+                paths.add(out_path)
+            else:
+                paths.update(subpaths)
+        result.extend(StageInfo(stage, path) for path in sorted(paths))
+    return result
+
+
+def _collect_granular_with_deps(stages: StageIter, graph: "DiGraph") -> list[StageInfo]:
+    from collections import defaultdict
+
+    from dvc.exceptions import StageNotFoundError
+
+    whole: dict[Stage, None] = {}
+    partial_outs: dict[Stage, dict[str, Optional[set[str]]]] = defaultdict(dict)
+    visited: set[Stage] = set()
+    stack: list[Stage] = list(stages)
+    for stage in stack:
+        whole[stage] = None
+
+    while stack:
+        stage = stack.pop()
+        if stage in visited:
+            continue
+        visited.add(stage)
+
+        if stage not in graph:
+            raise StageNotFoundError(
+                f"Stage {stage} is not found in the project. "
+                "Check that there are no symlinks in the parents "
+                "leading up to it within the project."
+            )
+
+        for dep_stage in graph.successors(stage):
+            if dep_stage not in whole:
+                dep_outs = partial_outs[dep_stage]
+                matched_any = _match_dep_outs(stage, dep_stage, dep_outs)
+                if not matched_any or (
+                    len(dep_outs) == len(dep_stage.outs)
+                    and all(v is None for v in dep_outs.values())
+                ):
+                    whole[dep_stage] = None
+                    partial_outs.pop(dep_stage, None)
+            stack.append(dep_stage)
+
+    return [StageInfo(stage) for stage in whole] + _flatten_partial_outs(partial_outs)
+
+
 def _collect_with_deps(stages: StageList, graph: "DiGraph") -> StageSet:
     from dvc.exceptions import StageNotFoundError
     from dvc.repo.graph import collect_pipeline
@@ -389,7 +471,7 @@ class StageLoad:
 
         target = as_posix(target)
 
-        stages, file, _ = _collect_specific_target(self, target, with_deps, recursive)
+        stages, file, _ = _collect_specific_target(self, target, False, recursive)
         if not stages:
             if not (recursive and self.fs.isdir(target)):
                 try:
@@ -402,7 +484,7 @@ class StageLoad:
             from dvc.stage.exceptions import StageFileDoesNotExistError, StageNotFound
 
             try:
-                stages = self.collect(target, with_deps, recursive, graph)
+                stages = self.collect(target, False, recursive, graph)
             except StageFileDoesNotExistError as exc:
                 # collect() might try to use `target` as a stage name
                 # and throw error that dvc.yaml does not exist, whereas it
@@ -413,4 +495,6 @@ class StageLoad:
             except StageNotFound as exc:
                 raise NoOutputOrStageError(target, exc.file) from exc
 
+        if with_deps:
+            return _collect_granular_with_deps(stages, graph or self.repo.index.graph)
         return [StageInfo(stage) for stage in stages]
