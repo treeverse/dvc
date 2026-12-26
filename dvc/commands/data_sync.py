@@ -9,25 +9,24 @@ logger = logger.getChild(__name__)
 
 
 class CmdDataBase(CmdBase):
-    def log_summary(self, stats):
+    def log_summary(self, stats, default_msg="Everything is up to date."):
         from dvc.ui import ui
         from dvc.utils.humanize import get_summary
-
-        default_msg = "Everything is up to date."
 
         if not self.args.remote and not self.repo.config["core"].get("remote"):
             ui.warn("No remote provided and no default remote set.")
 
-        ui.write(get_summary(stats.items()) or default_msg)
+        if msg := get_summary(stats.items()) or default_msg:
+            ui.write(msg)
 
 
 class CmdDataPull(CmdDataBase):
-    def log_summary(self, result):
+    def log_summary(self, result, default_msg="Everything is up to date."):
         from dvc.commands.checkout import log_changes
 
         stats = result.pop("stats", {})
         log_changes(result)
-        super().log_summary(stats)
+        super().log_summary(stats, default_msg=default_msg)
 
     def run(self):
         from dvc.exceptions import CheckoutError, DvcException
@@ -50,7 +49,8 @@ class CmdDataPull(CmdDataBase):
             self.log_summary(result)
         except (CheckoutError, DvcException) as exc:
             if result := getattr(exc, "result", {}):
-                self.log_summary(result)
+                # The pull failed, so don't claim that everything is up to date.
+                self.log_summary(result, default_msg=None)
             logger.exception("failed to pull data from the cloud")
             return 1
 
