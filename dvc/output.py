@@ -735,12 +735,24 @@ class Output:
             self.cache.set_exec(self.fs_path)
 
     def _checkout(self, *args, **kwargs) -> Optional[bool]:
+        import dvc_data.hashfile.checkout as _checkout_mod
         from dvc_data.hashfile.checkout import CheckoutError as _CheckoutError
         from dvc_data.hashfile.checkout import LinkError, PromptError
 
         kwargs.setdefault("ignore", self.dvcignore)
         kwargs.setdefault("checksum_jobs", self.fs.hash_jobs)
         try:
+            relink = kwargs.get("relink", False)
+            path, fs, obj, cache = args[:4]
+            if (
+                relink
+                and len(cache.cache_types) > 1
+                and cache.cache_types[0] != "copy"
+                and any(t not in ("copy", "reflink") for t in cache.cache_types)
+            ):
+                return self._checkout_relink_preferred(
+                    _checkout_mod, path, fs, obj, cache, **kwargs
+                )
             return checkout(*args, **kwargs)
         except PromptError as exc:
             raise ConfirmRemoveError(exc.path)  # noqa: B904
@@ -748,6 +760,85 @@ class Output:
             raise CacheLinkError([exc.path])  # noqa: B904
         except _CheckoutError as exc:
             raise CheckoutError(exc.paths, {})  # noqa: B904
+
+    @staticmethod
+    def _checkout_relink_preferred(
+        checkout_mod,
+        path,
+        fs,
+        obj,
+        cache,
+        **kwargs,
+    ) -> Optional[bool]:
+        progress_callback = kwargs.get("progress_callback")
+        cb = (
+            progress_callback
+            if progress_callback is not None
+            else checkout_mod.DEFAULT_CALLBACK
+        )
+        diff = checkout_mod._diff(
+            path,
+            fs,
+            obj,
+            cache,
+            relink=kwargs.get("relink", True),
+            ignore=kwargs.get("ignore"),
+            old=kwargs.get("old"),
+        )
+        already_modified = {id(change) for change in diff.modified}
+        remaining = [
+            change
+            for change in diff.unchanged
+            if id(change) not in already_modified
+            and not (change.new.oid and change.new.oid.isdir)
+        ]
+        if remaining:
+            links = checkout_mod.test_links(
+                cache.cache_types, cache.fs, cache.path, fs, path
+            )
+            if not links or links[0] not in ("copy", "reflink"):
+                orig_unchanged = diff.unchanged
+                orig_cache_types = cache.cache_types
+                try:
+                    diff.unchanged = remaining
+                    cache.cache_types = links[:1]
+                    checkout_mod._determine_files_to_relink(diff, path, fs, cache)
+                finally:
+                    diff.unchanged = orig_unchanged
+                    cache.cache_types = orig_cache_types
+
+        failed = []
+        if not obj:
+            if not kwargs.get("quiet", False):
+                logger.warning(
+                    "No file hash info found for '%s'. It won't be created.",
+                    path,
+                )
+            failed.append(path)
+
+        try:
+            checkout_mod._checkout(
+                diff,
+                path,
+                fs,
+                cache,
+                force=kwargs.get("force", False),
+                progress_callback=cb,
+                relink=kwargs.get("relink", True),
+                state=kwargs.get("state"),
+                prompt=kwargs.get("prompt"),
+            )
+        except checkout_mod.CheckoutError as exc:
+            failed.extend(exc.paths)
+
+        if failed or not diff:
+            if cb and obj:
+                cb.relative_update(len(obj))
+            if failed:
+                raise checkout_mod.CheckoutError(failed)
+            return None
+
+        return bool(diff) and not kwargs.get("relink", True)
 
     def commit(self, filter_info=None, relink=True) -> None:
         if not self.exists:
