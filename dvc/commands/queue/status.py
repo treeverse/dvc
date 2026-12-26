@@ -19,7 +19,9 @@ class CmdQueueStatus(CmdBase):
             all_headers = ["Task", "Name", "Created", "Status"]
             td = TabularData(all_headers)
             for exp in result:
-                created = format_time(exp.get("timestamp"))
+                created = format_time(
+                    exp.get("timestamp"), date_format="%b %d, %Y %I:%M %p"
+                )
                 assert exp["rev"]
                 assert exp["status"]
                 td.append(
