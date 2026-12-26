@@ -3,7 +3,25 @@ from datetime import datetime
 from scmrepo.exceptions import SCMError
 
 from dvc.repo.experiments import ExpRefInfo
-from dvc.scm import iter_revs
+from dvc.scm import is_ignored_dir, iter_revs
+
+
+def test_is_ignored_dir_backend_fallback(tmp_dir, scm, mocker):
+    tmp_dir.gen({".gitignore": "/ignored/\n/data/*\n", "ignored": {}, "data": {}})
+    mocker.patch.object(
+        scm.dulwich.ignore_manager,
+        "may_prune_directory",
+        create=True,
+        side_effect=NotImplementedError,
+    )
+    mocker.patch.object(scm.pygit2, "is_ignored", side_effect=NotImplementedError)
+
+    assert is_ignored_dir(scm, str(tmp_dir / "ignored"))
+    assert not is_ignored_dir(scm, str(tmp_dir / "data"))
+
+    # Directory-only rules must still work if only legacy Dulwich is available.
+    mocker.patch.object(scm.gitpython, "is_ignored", side_effect=NotImplementedError)
+    assert is_ignored_dir(scm, str(tmp_dir / "ignored"))
 
 
 def test_iter_revs(tmp_dir, scm, mocker):

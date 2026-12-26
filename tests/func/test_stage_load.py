@@ -59,6 +59,20 @@ def test_collect(tmp_dir, scm, dvc, run_copy):
     }
 
 
+@pytest.mark.parametrize("pattern", ["data/raw/*", "data/raw/**"])
+def test_collect_reincluded_stage_file(tmp_dir, dvc, scm, pattern):
+    tmp_dir.gen(".gitignore", f"{pattern}\n!data/raw/**/sample.dvc\n")
+    tmp_dir.gen("data/raw/sample", "data")
+    (stage,) = dvc.add("data/raw/sample")
+    scm.add_commit([".gitignore", "data/raw/sample.dvc"], message="track sample")
+
+    # The sibling is ignored and the nested directory is excluded as a whole.
+    tmp_dir.gen("data/raw/ignored.dvc", "not a stage")
+    tmp_dir.gen("data/raw/sub/sample.dvc", "not a stage")
+
+    assert dvc.stage.collect() == [stage]
+
+
 def test_collect_dir_recursive(tmp_dir, dvc, run_head):
     tmp_dir.gen({"dir": {"foo": "foo"}})
     (stage1,) = dvc.add("dir/*", glob=True)
