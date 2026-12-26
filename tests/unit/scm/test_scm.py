@@ -19,6 +19,10 @@ def test_is_ignored_dir_backend_fallback(tmp_dir, scm, mocker):
     assert is_ignored_dir(scm, str(tmp_dir / "ignored"))
     assert not is_ignored_dir(scm, str(tmp_dir / "data"))
 
+    # Directory-only rules must still work if only legacy Dulwich is available.
+    mocker.patch.object(scm.gitpython, "is_ignored", side_effect=NotImplementedError)
+    assert is_ignored_dir(scm, str(tmp_dir / "ignored"))
+
 
 def test_iter_revs(tmp_dir, scm, mocker):
     """
