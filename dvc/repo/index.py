@@ -56,28 +56,23 @@ def collect_files(
             (and, skip failed ones), or raise the exception to abort
             the collection.
     """
-    from dvc.dvcfile import is_valid_filename
+    from dvc.dvcfile import is_git_ignored, is_valid_filename
     from dvc.exceptions import DvcException
     from dvc.utils import relpath
 
-    scm = repo.scm
     fs = repo.fs
     sep = fs.sep
     outs: set[str] = set()
 
-    is_local_fs = isinstance(fs, LocalFileSystem)
-
-    def is_ignored(path: str) -> bool:
-        # apply only for the local fs
-        return is_local_fs and scm.is_ignored(path)
-
     def is_dvcfile_and_not_ignored(root: str, file: str) -> bool:
-        return is_valid_filename(file) and not is_ignored(f"{root}{sep}{file}")
+        return is_valid_filename(file) and not is_git_ignored(
+            repo, f"{root}{sep}{file}"
+        )
 
     def is_out_or_ignored(root: str, directory: str) -> bool:
         dir_path = f"{root}{sep}{directory}"
         # trailing slash needed to check if a directory is gitignored
-        return dir_path in outs or is_ignored(f"{dir_path}{sep}")
+        return dir_path in outs or is_git_ignored(repo, f"{dir_path}{sep}")
 
     walk_iter = repo.dvcignore.walk(fs, repo.root_dir, followlinks=False)
     if logger.isEnabledFor(logging.TRACE):  # type: ignore[attr-defined]

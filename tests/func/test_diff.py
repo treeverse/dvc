@@ -28,6 +28,15 @@ def test_same_rev(tmp_dir, scm, dvc):
     assert not dvc.diff("master", "HEAD")
 
 
+@pytest.mark.parametrize("pattern", ["/review/", "/review/*.dvc"])
+def test_diff_tracked_stage_matching_gitignore(tmp_dir, scm, dvc, pattern):
+    tmp_dir.dvc_gen({"review/data": {"sample": "text"}}, commit="track data")
+    tmp_dir.scm_gen(".gitignore", f"{pattern}\n", commit="ignore new stages")
+    tmp_dir.gen("review/untracked.dvc", "not a stage")
+
+    assert dvc.diff("HEAD") == {}
+
+
 def test_added(tmp_dir, scm, dvc):
     tmp_dir.dvc_gen("file", "text")
 

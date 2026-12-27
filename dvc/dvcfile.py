@@ -60,7 +60,10 @@ def is_git_ignored(repo, path):
     from dvc.scm import NoSCMError
 
     try:
-        return isinstance(repo.fs, LocalFileSystem) and repo.scm.is_ignored(path)
+        if not isinstance(repo.fs, LocalFileSystem) or not repo.scm.is_ignored(path):
+            return False
+        # Ignore rules only apply to untracked files.
+        return repo.fs.abspath(path) not in repo.tracked_stage_paths
     except NoSCMError:
         return False
 

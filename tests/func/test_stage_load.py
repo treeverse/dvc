@@ -399,6 +399,20 @@ def test_collect_repo_callback(tmp_dir, dvc, mocker):
     assert isinstance(exc, YAMLValidationError)
 
 
+def test_load_gitignored_pipeline_in_index(tmp_dir, dvc, scm):
+    tmp_dir.scm_gen(
+        {
+            "review/dvc.yaml": "stages: {build: {cmd: echo hello}}",
+            "review/dvc.lock": "schema: '2.0'\nstages: {build: {cmd: echo hello}}",
+        }
+    )
+    tmp_dir.gen(".gitignore", "/review/\n")
+    scm._reset()
+
+    (stage,) = dvc.stage.load_file(os.path.join("review", "dvc.yaml"))
+    assert stage.name == "build"
+
+
 def test_gitignored_file_try_collect_granular_for_data_files(tmp_dir, dvc, scm):
     (stage,) = tmp_dir.dvc_gen({"data": {"foo": "foo", "bar": "bar"}})
     path = os.path.join("data", "foo")
