@@ -1,4 +1,5 @@
 import os
+import stat
 from collections import defaultdict
 from collections.abc import Iterable
 from contextlib import AbstractContextManager, contextmanager
@@ -59,6 +60,66 @@ def locked(f):
             return f(repo, *args, **kwargs)
 
     return wrapper
+
+
+def _ensure_sticky_bit(path: str) -> None:
+    """Best-effort set the sticky bit on a shared directory."""
+    if os.name == "nt":
+        return
+
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return
+
+    if not stat.S_ISDIR(st.st_mode) or st.st_mode & stat.S_ISVTX:
+        return
+
+    try:
+        os.chmod(path, stat.S_IMODE(st.st_mode) | stat.S_ISVTX)
+    except OSError:
+        logger.warning(
+            "failed to set the sticky bit on '%s'; "
+            "the shared site cache may be unsafe on multi-user systems",
+            path,
+        )
+
+
+def _prepare_repo_cache_dir(repos_dir: str, repo_token: str) -> str:
+    """Create and validate the per-repo site cache directory.
+
+    On POSIX the directory is created 0o700 and must be a real directory owned
+    by the current user; otherwise another local user could plant (or swap) a
+    cache directory containing pickle-based state/index files.
+    """
+    repo_dir = os.path.join(repos_dir, repo_token)
+    if os.name == "nt":
+        os.makedirs(repo_dir, exist_ok=True)
+        return repo_dir
+
+    try:
+        os.mkdir(repo_dir, 0o700)
+    except FileExistsError:
+        pass
+
+    st = os.lstat(repo_dir)
+    if not stat.S_ISDIR(st.st_mode):
+        raise DvcException(
+            f"site cache directory '{repo_dir}' is not a real directory; "
+            "refusing to use it"
+        )
+    getuid = getattr(os, "getuid", None)
+    if getuid is not None and st.st_uid != getuid():
+        raise DvcException(
+            f"site cache directory '{repo_dir}' is not owned by the current user; "
+            "refusing to use it"
+        )
+    if stat.S_IMODE(st.st_mode) != 0o700:
+        try:
+            os.chmod(repo_dir, 0o700)
+        except OSError:
+            pass
+    return repo_dir
 
 
 class Repo:
@@ -630,9 +691,16 @@ class Repo:
 
         umask = os.umask(0)
         try:
-            os.makedirs(repos_dir, mode=0o777, exist_ok=True)
+            # NOTE: the site cache is shared between users on the same machine,
+            # so the cache root and repo/ stay world-writable but get the sticky
+            # bit (like /tmp) so users cannot rename or replace another user's
+            # per-repo cache directory.
+            os.makedirs(cache_dir, mode=0o1777, exist_ok=True)
+            os.makedirs(repos_dir, mode=0o1777, exist_ok=True)
         finally:
             os.umask(umask)
+        _ensure_sticky_bit(cache_dir)
+        _ensure_sticky_bit(repos_dir)
 
         # NOTE: Some number to change the generated token if none of the
         # components were changed (useful to prevent newer dvc versions from
@@ -651,7 +719,7 @@ class Repo:
             usedforsecurity=False,
         )
         repo_token = md5.hexdigest()
-        return os.path.join(repos_dir, repo_token)
+        return _prepare_repo_cache_dir(repos_dir, repo_token)
 
     def close(self):
         self.scm.close()

@@ -1,9 +1,11 @@
 import os
 import shutil
+import stat
+import sys
 
 import pytest
 
-from dvc.exceptions import OutputDuplicationError
+from dvc.exceptions import DvcException, OutputDuplicationError
 from dvc.repo import NotDvcRepoError, Repo, locked
 from dvc_data.hashfile.hash_info import HashInfo
 
@@ -135,3 +137,51 @@ def test_dynamic_cache_initialization(tmp_dir, scm):
     dvc.close()
 
     Repo(str(tmp_dir)).close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
+def test_site_cache_dir_permissions(tmp_dir, dvc):
+    repo_dir = dvc.site_cache_dir
+    assert os.path.isdir(repo_dir)
+    assert stat.S_IMODE(os.stat(repo_dir).st_mode) == 0o700
+
+    repos_dir = os.path.dirname(repo_dir)
+    assert os.stat(repos_dir).st_mode & stat.S_ISVTX
+
+    cache_dir = os.path.dirname(repos_dir)
+    assert os.stat(cache_dir).st_mode & stat.S_ISVTX
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
+def test_site_cache_dir_tightens_existing_mode(tmp_dir, dvc):
+    repo_dir = dvc.site_cache_dir
+    os.chmod(repo_dir, 0o750)
+
+    Repo(str(tmp_dir)).close()
+
+    assert stat.S_IMODE(os.stat(repo_dir).st_mode) == 0o700
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
+def test_site_cache_dir_rejects_symlink(tmp_dir, dvc):
+    repo_dir = dvc.site_cache_dir
+    shutil.rmtree(repo_dir)
+    target = tmp_dir / "attacker-cache"
+    target.mkdir()
+    os.symlink(target, repo_dir)
+
+    with pytest.raises(DvcException, match="not a real directory"):
+        Repo(str(tmp_dir)).close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
+def test_site_cache_dir_rejects_foreign_owner(tmp_dir, dvc, mocker):
+    import getpass
+
+    repo_dir = dvc.site_cache_dir
+    assert os.path.isdir(repo_dir)
+    mocker.patch("getpass.getuser", return_value=getpass.getuser())
+    mocker.patch("os.getuid", return_value=os.getuid() + 1)
+
+    with pytest.raises(DvcException, match="not owned by the current user"):
+        Repo(str(tmp_dir)).close()
