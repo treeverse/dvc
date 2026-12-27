@@ -290,6 +290,23 @@ class Repo:
 
         return Index.from_repo(self)
 
+    @cached_property
+    def tracked_stage_paths(self) -> set[str]:
+        """Git-tracked stage files, lockfiles and their parent directories."""
+        from dulwich.porcelain import ls_files
+
+        from dvc.dvcfile import is_lock_file, is_valid_filename
+
+        # scmrepo's Dulwich backend reopens the index for each is_tracked call.
+        paths = set()
+        for entry in ls_files(self.scm.root_dir):
+            name = os.fsdecode(entry)
+            if is_valid_filename(name) or is_lock_file(name):
+                path = self.fs.normpath(self.fs.join(self.scm.root_dir, name))
+                paths.add(path)
+                paths.update(self.fs.parents(path))
+        return paths
+
     def check_graph(
         self, stages: Iterable["Stage"], callback: Optional[Callable] = None
     ) -> None:
@@ -668,6 +685,7 @@ class Repo:
         if "dvcfs" in self.__dict__:
             self.dvcfs.close()
         self.__dict__.pop("index", None)
+        self.__dict__.pop("tracked_stage_paths", None)
         self.__dict__.pop("dvcignore", None)
         self.__dict__.pop("dvcfs", None)
         self.__dict__.pop("datafs", None)
