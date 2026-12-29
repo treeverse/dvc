@@ -486,6 +486,34 @@ def test_checkout_stats_on_failure(tmp_dir, dvc, scm):
     }
 
 
+@pytest.mark.parametrize(
+    "target, keep_sibling",
+    [
+        (("dataset", "b.jsonl"), True),
+        (("dataset",), False),
+    ],
+)
+def test_checkout_missing_cached_file_only_cleans_fully_selected_output(
+    tmp_dir, dvc, target, keep_sibling
+):
+    stage = tmp_dir.dvc_gen({"dataset": {"a.jsonl": "first", "b.jsonl": "second"}})[0]
+    out = stage.outs[0]
+    missing_hash = next(hi for key, _, hi in out.get_obj() if key == ("b.jsonl",))
+    remove(out.cache.get(missing_hash.value).path)
+    (tmp_dir / "dataset" / "b.jsonl").unlink()
+
+    with pytest.raises(CheckoutError) as exc:
+        dvc.checkout(os.path.join(*target))
+
+    assert exc.value.result["failed"] == ["dataset"]
+    sibling = tmp_dir / "dataset" / "a.jsonl"
+    if keep_sibling:
+        assert sibling.read_text() == "first"
+    else:
+        assert not (tmp_dir / "dataset").exists()
+    assert not (tmp_dir / "dataset" / "b.jsonl").exists()
+
+
 def test_stats_on_added_file_from_tracked_dir(tmp_dir, dvc, scm):
     tmp_dir.dvc_gen(
         {"dir": {"subdir": {"file": "file"}, "other": "other"}},
