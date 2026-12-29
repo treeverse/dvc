@@ -490,28 +490,33 @@ class Stage(params.StageParams):
         return m
 
     def save(self, allow_missing: bool = False, run_cache: bool = True):
-        self.save_deps(allow_missing=allow_missing)
+        missing_deps = self.save_deps(allow_missing=allow_missing)
 
-        self.save_outs(allow_missing=allow_missing)
+        missing_outs = self.save_outs(allow_missing=allow_missing)
 
         self.md5 = self.compute_md5()
 
-        if run_cache:
+        # run-cache needs every dependency and output to be present
+        if run_cache and not (missing_deps or missing_outs):
             self.repo.stage_cache.save(self)
 
-    def save_deps(self, allow_missing=False):
+    def save_deps(self, allow_missing=False) -> bool:
         from dvc.dependency.base import DependencyDoesNotExistError
 
+        missing = False
         for dep in self.deps:
             try:
                 dep.save()
             except DependencyDoesNotExistError:
                 if not allow_missing:
                     raise
+                missing = True
+        return missing
 
-    def save_outs(self, allow_missing: bool = False):
+    def save_outs(self, allow_missing: bool = False) -> bool:
         from dvc.output import OutputDoesNotExistError
 
+        missing = False
         for out in self.outs:
             # old state just before saving so to merge them later
             old_state = out._get_versioned_meta()
@@ -520,24 +525,42 @@ class Stage(params.StageParams):
             except OutputDoesNotExistError:
                 if not allow_missing:
                     raise
+                missing = True
 
             if old_state:
                 out.merge_version_meta(*old_state)
+        return missing
 
     def ignore_outs(self) -> None:
         for out in self.outs:
             out.ignore()
 
     @staticmethod
-    def _changed_entries(entries) -> list[str]:
-        return [str(entry) for entry in entries if entry.workspace_status()]
+    def _changed_entries(entries, allow_missing: bool = False) -> list[str]:
+        changed = []
+        for entry in entries:
+            status = entry.workspace_status()
+            if not status:
+                continue
+            if allow_missing and status[str(entry)] == "deleted":
+                continue
+            changed.append(str(entry))
+        return changed
 
     def _changed_stage_entry(self) -> str:
         return f"'md5' of {self} changed."
 
-    def changed_entries(self) -> ChangedEntries:
-        changed_deps = self._changed_entries(self.deps)
-        changed_outs = self._changed_entries(self.outs)
+    def missing_entries(self) -> list[str]:
+        """Dependencies and outputs that are missing from the workspace."""
+        return [
+            str(entry)
+            for entry in (*self.deps, *self.outs)
+            if entry.workspace_status().get(str(entry)) == "deleted"
+        ]
+
+    def changed_entries(self, allow_missing: bool = False) -> ChangedEntries:
+        changed_deps = self._changed_entries(self.deps, allow_missing=allow_missing)
+        changed_outs = self._changed_entries(self.outs, allow_missing=allow_missing)
         return (
             changed_deps,
             changed_outs,
