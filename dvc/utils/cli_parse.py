@@ -24,11 +24,23 @@ def to_path_overrides(path_params: Iterable[str]) -> dict[str, list[str]]:
     path_overrides = defaultdict(list)
     for path_param in path_params:
         path_and_name = path_param.partition("=")[0]
-        if ":" not in path_and_name:
+        # Skip the drive-letter colon in Windows absolute paths
+        # (e.g. "C:\params.yaml:foo=1") when looking for the
+        # "<filename>:<override>" separator.
+        start = (
+            2
+            if len(path_and_name) > 2
+            and path_and_name[0].isalpha()
+            and path_and_name[1] == ":"
+            and path_and_name[2] in "\\/"
+            else 0
+        )
+        sep = path_and_name.find(":", start)
+        if sep == -1:
             override = path_param
             path = ParamsDependency.DEFAULT_PARAMS_FILE
         else:
-            path, _, override = path_param.partition(":")
+            path, override = path_param[:sep], path_param[sep + 1 :]
 
         path_overrides[path].append(override)
 
