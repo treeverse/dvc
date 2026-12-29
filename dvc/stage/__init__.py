@@ -42,8 +42,10 @@ if TYPE_CHECKING:
     from dvc_objects.db import ObjectDB
 
 logger = logger.getChild(__name__)
-# Disallow all punctuation characters except hyphen and underscore
-INVALID_STAGENAME_CHARS = set(string.punctuation) - {"_", "-"}
+# Disallow all punctuation characters except hyphen and underscore, and whitespace
+INVALID_STAGENAME_CHARS = (set(string.punctuation) - {"_", "-"}) | set(
+    string.whitespace
+)
 Env = dict[str, str]
 ChangedEntries = tuple[list[str], list[str], Optional[str]]
 

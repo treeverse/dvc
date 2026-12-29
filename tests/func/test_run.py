@@ -369,7 +369,9 @@ def test_run_dump(tmp_dir, dvc, run_head):
     }
 
 
-@pytest.mark.parametrize("char", ["@:", "#", "$", ":", "/", "\\", ".", ";", ","])
+@pytest.mark.parametrize(
+    "char", ["@:", "#", "$", ":", "/", "\\", ".", ";", ",", " ", "\t"]
+)
 def test_run_with_invalid_stage_name(run_copy, char):
     with pytest.raises(InvalidStageName):
         run_copy("foo", "bar", name=f"copy_name-{char}")

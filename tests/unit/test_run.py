@@ -8,6 +8,8 @@ def test_valid_stage_names(name):
     assert is_valid_name(name)
 
 
-@pytest.mark.parametrize("name", ["copy$name", "copy-name?", "copy-name@v1"])
+@pytest.mark.parametrize(
+    "name", ["copy$name", "copy-name?", "copy-name@v1", "copy name", "copy\tname"]
+)
 def test_invalid_stage_names(name):
     assert not is_valid_name(name)
