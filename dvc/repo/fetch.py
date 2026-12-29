@@ -164,9 +164,19 @@ def fetch(  # noqa: PLR0913, PLR0917
         onerror=onerror,
     )
 
+    # A granular target shares its directory output's hash with its siblings.
+    # Include the selected paths so collection cannot reuse a sibling's entries.
     cache_key = (
         "fetch",
-        tokenize(sorted(idx.data_tree.hash_info.value for idx in indexes.values())),
+        tokenize(
+            {
+                rev: (
+                    idx.data_tree.hash_info.value,
+                    sorted(idx.data_keys.get("repo", ())),
+                )
+                for rev, idx in indexes.items()
+            }
+        ),
     )
 
     with ui.progress(desc="Collecting", unit="entry", leave=True) as pb:
