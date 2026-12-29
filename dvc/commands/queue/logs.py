@@ -45,5 +45,10 @@ def add_parser(queue_subparsers, parent_parser):
         ),
         action="store_true",
     )
-    queue_logs_parser.add_argument("task", help="Task to show.", metavar="<task>")
+    queue_logs_parser.add_argument(
+        "task",
+        nargs="?",
+        help="Task to show. With --follow, defaults to the only running task.",
+        metavar="<task>",
+    )
     queue_logs_parser.set_defaults(func=CmdQueueLogs)

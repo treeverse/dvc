@@ -5,6 +5,7 @@ import logging
 import os
 from collections import defaultdict
 from collections.abc import Collection, Generator, Mapping
+from itertools import islice
 from typing import TYPE_CHECKING, NamedTuple, Optional, Union
 
 from celery.result import AsyncResult
@@ -412,8 +413,20 @@ class LocalCeleryQueue(BaseStashQueue):
         for line in self.proc.follow(entry.stash_rev, encoding):
             ui.write(line, end="")
 
-    def logs(self, rev: str, encoding: Optional[str] = None, follow: bool = False):
-        queue_entry: Optional[QueueEntry] = self.match_queue_entry_by_name(
+    def _resolve_log_entry(self, rev: Optional[str], follow: bool) -> QueueEntry:
+        if rev is None:
+            if not follow:
+                raise DvcException("Specify an experiment or use --follow.")
+            active = list(islice(self.iter_active(), 2))
+            if not active:
+                raise DvcException("No running experiments to follow.")
+            if len(active) > 1:
+                raise DvcException(
+                    "Multiple experiments are running. Specify an experiment to follow."
+                )
+            return active[0]
+
+        queue_entry = self.match_queue_entry_by_name(
             {rev}, self.iter_active(), self.iter_done()
         ).get(rev)
         if queue_entry is None:
@@ -422,6 +435,14 @@ class LocalCeleryQueue(BaseStashQueue):
                     f"Experiment '{rev}' is in queue but has not been started"
                 )
             raise UnresolvedQueueExpNamesError([rev])
+        return queue_entry
+
+    def logs(
+        self, rev: Optional[str], encoding: Optional[str] = None, follow: bool = False
+    ):
+        queue_entry = self._resolve_log_entry(rev, follow)
+        if rev is None:
+            rev = queue_entry.name or queue_entry.stash_rev
         if follow:
             ui.write(
                 f"Following logs for experiment '{rev}'. Use Ctrl+C to stop "
