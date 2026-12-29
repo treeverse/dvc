@@ -1,9 +1,14 @@
 import os
 from os.path import join
 
+import pathspec
 import pytest
+from packaging.version import Version
 
 from dvc.ignore import DvcIgnorePatterns
+
+# Starting in pathspec 1.2, a whole *** path segment matches like ** in Git.
+_RECURSIVE_TRIPLE_STAR = Version(pathspec.__version__) >= Version("1.2.0rc1")
 
 
 @pytest.mark.parametrize(
@@ -148,19 +153,27 @@ from dvc.ignore import DvcIgnorePatterns
             ["path/**/dont_ignore"],
             False,
         ),
-        # Other consecutive asterisks are considered regular asterisks
-        # and will match according to the previous rules.
+        # Consecutive asterisks within a filename are regular wildcards.
         ("to_ignore.txt", ["/***.txt"], True),
         (os.path.join("path", "to_ignore.txt"), ["/****.txt"], False),
         (os.path.join("path", "to_ignore.txt"), ["****.txt"], True),
         (os.path.join("data", "file.txt"), ["data/***"], True),
-        # bug from PathSpec
-        # (os.path.join("data", "p", "file.txt"), ["data/***"], False),
-        (os.path.join("data", "p", "file.txt"), ["***/file.txt"], False),
+        (os.path.join("data", "p", "file.txt"), ["data/***"], True),
+        (
+            os.path.join("data", "p", "file.txt"),
+            ["***/file.txt"],
+            _RECURSIVE_TRIPLE_STAR,
+        ),
+        (
+            os.path.join("rel", "to_ignore"),
+            ["rel/***/to_ignore"],
+            _RECURSIVE_TRIPLE_STAR,
+        ),
+        (os.path.join("rel", "path", "to_ignore"), ["rel/***/to_ignore"], True),
         (
             os.path.join("rel", "path", "path2", "to_ignore"),
             ["rel/***/to_ignore"],
-            False,
+            _RECURSIVE_TRIPLE_STAR,
         ),
     ],
 )
