@@ -25,6 +25,7 @@ def _hash(entry):
 def _same_hash(change):
     # DVC 2.x and 3.x hashes have different names, so an unchanged file is also
     # a MODIFY when its output was migrated between the two revisions.
+    # CRLF text files are still reported: 2.x hashed them with LF line endings.
     old_hash = _hash(change.old)
     return old_hash is not None and old_hash == _hash(change.new)
 
