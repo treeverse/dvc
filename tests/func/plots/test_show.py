@@ -103,6 +103,15 @@ def test_show_no_header(tmp_dir, dvc, filename, sep):
     ]
 
 
+@pytest.mark.parametrize("filename", ["loss.csv", "loss.tsv"])
+def test_show_no_header_empty_file(tmp_dir, dvc, filename):
+    tmp_dir.gen(filename, "")
+
+    result = dvc.plots.show(targets=[filename], props={"header": False})
+
+    assert "error" not in result["workspace"]["sources"]["data"][filename]
+
+
 def test_show_non_plot_and_plot_with_params(tmp_dir, scm, dvc, run_copy_metrics):
     metric = [{"first_val": 100, "val": 2}, {"first_val": 200, "val": 3}]
     (tmp_dir / "metric.json").dump_json(metric, sort_keys=True)
