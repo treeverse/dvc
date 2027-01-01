@@ -201,6 +201,19 @@ def _get_n_commits(scm: "Git", revs: list[str], num: int) -> list[str]:
     return results
 
 
+def _list_branches(scm: "Git") -> list[str]:
+    tags = set(scm.list_tags())
+    branches = []
+    for name in scm.list_branches():
+        ref = f"refs/heads/{name}"
+        # a name shared by a branch and a tag resolves to the tag
+        if name in tags and resolve_rev(scm, name) != resolve_rev(scm, ref):
+            branches.append(ref)
+        else:
+            branches.append(name)
+    return branches
+
+
 def iter_revs(
     scm: "Git",
     revs: Optional[list[str]] = None,
@@ -234,7 +247,7 @@ def iter_revs(
         results.extend(scm.list_all_commits())
     else:
         if all_branches:
-            results.extend(_get_n_commits(scm, scm.list_branches(), num))
+            results.extend(_get_n_commits(scm, _list_branches(scm), num))
 
         if all_tags:
             results.extend(scm.list_tags())

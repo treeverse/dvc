@@ -73,6 +73,18 @@ def test_gc_branches_tags(tmp_dir, dvc, scm):
     assert len(list(odb.all())) == 1
 
 
+def test_gc_all_branches_with_tag_of_same_name(tmp_dir, dvc, scm):
+    tmp_dir.dvc_gen("file", "tag", commit="tag")
+    scm.tag("v1")
+    with tmp_dir.branch("v1", new=True):
+        (stage,) = tmp_dir.dvc_gen("file", "branch", commit="branch")
+    dvc.checkout()
+
+    dvc.gc(all_branches=True)
+
+    assert dvc.cache.local.exists(stage.outs[0].hash_info.value)
+
+
 def test_gc_multiple_dvc_repos(tmp_dir, scm, dvc, erepo_dir):
     tmp_dir.dvc_gen("only_in_first", "only in main repo")
     tmp_dir.dvc_gen("in_both", "in both repos")

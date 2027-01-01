@@ -113,3 +113,26 @@ def test_iter_revs(tmp_dir, scm, mocker):
         rev_old: [rev_old],
         rev_other: [rev_other],
     }
+
+
+def test_iter_revs_branch_and_tag_with_same_name(tmp_dir, scm):
+    main = scm.active_branch()
+    tmp_dir.scm_gen("foo", "old", commit="old")
+    rev_old = scm.get_rev()
+    scm.tag("v1")
+    scm.checkout("v1", create_new=True)
+    # the short name is kept as long as both point to the same commit
+    assert iter_revs(scm, all_branches=True) == {rev_old: [main, "v1"]}
+
+    tmp_dir.scm_gen("foo", "new", commit="new")
+    rev_new = scm.get_rev()
+    scm.checkout(main)
+
+    assert iter_revs(scm, all_branches=True) == {
+        rev_old: [main],
+        rev_new: ["refs/heads/v1"],
+    }
+    assert iter_revs(scm, all_branches=True, all_tags=True) == {
+        rev_old: [main, "v1"],
+        rev_new: ["refs/heads/v1"],
+    }

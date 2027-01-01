@@ -185,7 +185,9 @@ def _hide_workspace(
         # NoSCMError - no repo case
         pass
     else:
-        if res.get("workspace") == res.get(active_branch):
+        # `iter_revs` uses the full name if a tag has the same name
+        branch_res = res.get(f"refs/heads/{active_branch}", res.get(active_branch))
+        if res.get("workspace") == branch_res:
             res.pop("workspace", None)
 
     return res
