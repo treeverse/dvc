@@ -583,10 +583,10 @@ def _load_sv(content, delimiter=",", header=True):
     if header:
         reader = csv.DictReader(io.StringIO(content), delimiter=delimiter)
     else:
-        first_row = first(csv.reader(io.StringIO(content)))
+        first_row = first(csv.reader(io.StringIO(content), delimiter=delimiter))
         reader = csv.DictReader(
             io.StringIO(content),
             delimiter=delimiter,
-            fieldnames=[str(i) for i in range(len(first_row))],
+            fieldnames=[str(i) for i in range(len(first_row or []))],
         )
     return list(reader)
