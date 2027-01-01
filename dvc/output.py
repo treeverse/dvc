@@ -1387,7 +1387,7 @@ class Output:
         except FileNotFoundError as exc:
             if not self.exists:
                 raise self.DoesNotExistError(self) from exc
-            if not self.is_dir_checksum:
+            if not self.is_dir_checksum or self.fs.exists(path):
                 raise
 
             meta, new = self.unstage(path)
