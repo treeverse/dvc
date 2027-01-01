@@ -122,9 +122,23 @@ def push(  # noqa: PLR0913, PLR0917
         push=True,
     )
 
+    # The collected entries are grouped by remote, so the key needs to change when
+    # the same outputs are going to be pushed to different remotes.
     cache_key = (
         "push",
-        tokenize(sorted(idx.data_tree.hash_info.value for idx in indexes.values())),
+        tokenize(
+            sorted(
+                (
+                    idx.data_tree.hash_info.value,
+                    sorted(
+                        (key, info.remote.fs.protocol, info.remote.path)
+                        for key, info in idx.data["repo"].storage_map.items()
+                        if info.remote
+                    ),
+                )
+                for idx in indexes.values()
+            )
+        ),
     )
 
     with ui.progress(desc="Collecting", unit="entry", leave=True) as pb:
