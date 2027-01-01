@@ -149,6 +149,18 @@ def test_add_modified_dir(tmp_dir, dvc):
     assert stage is not None
 
 
+def test_add_subdir_with_broken_symlink(tmp_dir, dvc):
+    tmp_dir.dvc_gen({"data": {"foo": "foo", "sub": {"bar": "bar"}}})
+    contents = (tmp_dir / "data.dvc").read_text()
+
+    subdir = tmp_dir / "data" / "sub"
+    (subdir / "link").symlink_to("missing")
+
+    with pytest.raises(FileNotFoundError):
+        dvc.add(os.path.join("data", "sub"))
+    assert (tmp_dir / "data.dvc").read_text() == contents
+
+
 def test_add_file_in_dir(tmp_dir, dvc):
     tmp_dir.gen({"dir": {"subdir": {"subdata": "subdata content"}}})
     subdir_path = os.path.join("dir", "subdir", "subdata")
