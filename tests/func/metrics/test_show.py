@@ -110,6 +110,16 @@ def test_show_branch(tmp_dir, scm, dvc, run_copy_metrics):
     }
 
 
+def test_show_hides_workspace_if_branch_and_tag_have_same_name(tmp_dir, scm, dvc):
+    main = scm.active_branch()
+    tmp_dir.scm_gen({"dvc.yaml": "metrics: [m.yaml]", "m.yaml": "foo: 1"}, commit="old")
+    scm.tag("v1")
+    scm.checkout("v1", create_new=True)
+    tmp_dir.scm_gen("m.yaml", "foo: 2", commit="new")
+
+    assert dvc.metrics.show(all_branches=True).keys() == {main, "refs/heads/v1"}
+
+
 def test_show_subrepo_with_preexisting_tags(tmp_dir, scm):
     tmp_dir.gen("foo", "foo")
     scm.add("foo")
