@@ -549,7 +549,7 @@ class Output:
             kwargs.setdefault("checksum_jobs", self.fs.hash_jobs)
             return build(*args, **kwargs)
 
-    def _get_hash_meta(self):
+    def _get_hash_meta(self, *, include_ignored: bool = False):
         if self.use_cache:
             odb = self.cache
         else:
@@ -559,7 +559,7 @@ class Output:
             self.fs_path,
             self.fs,
             self.hash_name,
-            ignore=self.dvcignore,
+            ignore=None if include_ignored else self.dvcignore,
             dry_run=not self.use_cache,
         )
         return meta, obj.hash_info
@@ -598,6 +598,15 @@ class Output:
 
     def changed_checksum(self):
         return self.hash_info != self.get_hash()
+
+    def has_local_changes(self) -> bool:
+        # Replacing an output removes the whole directory, even ignored files.
+        if not self.fs.exists(self.fs_path):
+            return False
+        if not self.hash_info:
+            return True
+        _, current = self._get_hash_meta(include_ignored=True)
+        return self.hash_info != current
 
     def changed_cache(self, filter_info=None):
         if not self.use_cache or not self.hash_info:
