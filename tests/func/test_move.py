@@ -52,6 +52,28 @@ def test_move_directory(tmp_dir, dvc):
     assert (tmp_dir / "dst").is_dir()
 
 
+@pytest.mark.parametrize(
+    "old, new",
+    [
+        pytest.param("old", "new", id="file"),
+        pytest.param({"a": "old", "b": "b"}, {"a": "new", "c": "c"}, id="dir"),
+    ],
+)
+def test_move_modified(tmp_dir, dvc, old, new):
+    (stage,) = tmp_dir.dvc_gen({"foo": old})
+    old_hash = stage.outs[0].hash_info
+    tmp_dir.gen({"foo": new})
+    expected = (tmp_dir / "foo").read_text()
+
+    dvc.move("foo", "bar")
+
+    (stage,) = dvc.stage.collect("bar.dvc")
+    assert stage.outs[0].hash_info != old_hash
+    assert dvc.status() == {}
+    dvc.checkout()
+    assert (tmp_dir / "bar").read_text() == expected
+
+
 def test_cmd_move(tmp_dir, dvc):
     tmp_dir.dvc_gen("foo", "foo")
     assert main(["move", "foo", "foo1"]) == 0
