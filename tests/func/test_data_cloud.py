@@ -584,6 +584,54 @@ def test_push_mixed_dvcfile_and_path_targets(tmp_dir, dvc, local_remote):
     assert len(recurse_list_dir(local_remote.url)) == 3
 
 
+@pytest.mark.parametrize("change", ["arg", "default", "output"])
+def test_push_to_different_remote_after_noop(tmp_dir, dvc, make_remote, change):
+    make_remote("first", default=True)
+    make_remote("second", default=False)
+    tmp_dir.dvc_gen({"foo": "foo", "bar": "bar"})
+    with (tmp_dir / "bar.dvc").modify() as d:
+        d["outs"][0]["remote"] = "second"
+
+    assert dvc.push() == 2
+    assert dvc.push() == 0
+
+    remote = None
+    if change == "arg":
+        remote = "second"
+    elif change == "default":
+        with dvc.config.edit() as conf:
+            conf["core"]["remote"] = "second"
+    else:
+        with (tmp_dir / "foo.dvc").modify() as d:
+            d["outs"][0]["remote"] = "second"
+
+    assert dvc.push(remote=remote) == 1
+    second = dvc.cloud.get_remote_odb("second")
+    assert set(second.all()) == {
+        "acbd18db4cc2f85cedef654fccc4a4d8",
+        "37b51d194a7513e45b56f6524f2d51f2",
+    }
+
+
+def test_push_rev_with_changed_default_remote(tmp_dir, scm, dvc, make_remote):
+    make_remote("first", default=True)
+    make_remote("second", default=False)
+    tmp_dir.dvc_gen({"foo": "foo", "bar": "bar"})
+    with (tmp_dir / "bar.dvc").modify() as d:
+        d["outs"][0]["remote"] = "second"
+    scm.add_commit([".dvc/config", "foo.dvc", "bar.dvc"], message="first")
+
+    with tmp_dir.branch("dev", new=True):
+        with dvc.config.edit() as conf:
+            conf["core"]["remote"] = "second"
+        scm.add_commit([".dvc/config"], message="second")
+    dvc.config.load()
+
+    assert dvc.push() == 2
+    assert dvc.push() == 0
+    assert dvc.push(revs=["dev"], workspace=False) == 1
+
+
 def test_output_remote(tmp_dir, dvc, make_remote):
     make_remote("default", default=True)
     make_remote("for_foo", default=False)
