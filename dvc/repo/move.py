@@ -93,7 +93,11 @@ def move(self: "Repo", from_path, to_path):
     new_stage.deps = dependency.loadd_from(
         new_stage, [with_dep_path_adjusted(dep) for dep in deps]
     )
+    old_hash_info = out.hash_info
     out.move(new_stage.outs[0])
+    if out.hash_info != old_hash_info:
+        # the data was modified after it was last saved, use the new hash
+        new_stage.outs = output.loadd_from(new_stage, [out.dumpd() | {"path": to_path}])
     new_stage.md5 = new_stage.compute_md5()
     new_stage.dump()
     if stage != new_stage:
