@@ -5,7 +5,7 @@ from dulwich.porcelain import remove as git_rm
 
 from dvc.dependency import base
 from dvc.dvcfile import load_file
-from dvc.exceptions import InvalidArgumentError
+from dvc.exceptions import DvcException, InvalidArgumentError
 from dvc.testing.tmp_dir import make_subrepo
 
 
@@ -69,6 +69,23 @@ def test_update_import(tmp_dir, dvc, erepo_dir, cached):
 
     assert stage.deps[0].def_repo["rev_lock"] == new_rev
     assert dir_stage.deps[0].def_repo["rev_lock"] == new_rev
+
+
+@pytest.mark.parametrize("no_download", [False, True])
+def test_update_preserves_local_changes(tmp_dir, dvc, erepo_dir, no_download):
+    with erepo_dir.chdir():
+        erepo_dir.dvc_gen({"data": {"a.csv": "original"}}, commit="add data")
+
+    stage = dvc.imp(os.fspath(erepo_dir), "data")
+    local = {"a.csv": "local edit", "labels.txt": "local labels"}
+    tmp_dir.gen({"data": local})
+    before = (tmp_dir / "data.dvc").read_bytes()
+
+    with pytest.raises(DvcException, match=r"'data'.*local changes"):
+        dvc.update(stage.path, no_download=no_download)
+
+    assert (tmp_dir / "data").read_text() == local
+    assert (tmp_dir / "data.dvc").read_bytes() == before
 
 
 def test_update_import_after_remote_updates_to_dvc(tmp_dir, dvc, erepo_dir):
@@ -182,6 +199,32 @@ def test_update_no_download(tmp_dir, dvc, erepo_dir, outs_exist, mocker):
     out = updated_stage.outs[0]
     assert out.hash_info.value is None
     assert out.meta.size is None
+
+
+@pytest.mark.parametrize("no_download", [False, True])
+def test_update_import_url_preserves_local_file(tmp_dir, dvc, no_download):
+    tmp_dir.gen("source", "original")
+    stage = dvc.imp_url("source", "imported", no_download=no_download)
+    tmp_dir.gen("imported", "local edit")
+    tmp_dir.gen("source", "new version")
+
+    with pytest.raises(DvcException, match=r"'imported'.*local changes"):
+        dvc.update(stage.path)
+
+    assert (tmp_dir / "imported").read_text() == "local edit"
+
+
+def test_update_preserves_ignored_files(tmp_dir, dvc):
+    tmp_dir.gen(".dvcignore", "*.local\n")
+    tmp_dir.gen({"source": {"a.csv": "original"}})
+    stage = dvc.imp_url("source", "imported")
+    tmp_dir.gen("imported/labels.local", "local labels")
+    tmp_dir.gen("source/a.csv", "new version")
+
+    with pytest.raises(DvcException, match=r"'imported'.*local changes"):
+        dvc.update(stage.path)
+
+    assert (tmp_dir / "imported/labels.local").read_text() == "local labels"
 
 
 def test_update_import_url(tmp_dir, dvc, workspace):

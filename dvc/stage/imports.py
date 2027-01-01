@@ -1,4 +1,4 @@
-from dvc.exceptions import InvalidArgumentError
+from dvc.exceptions import DvcException, InvalidArgumentError
 from dvc.log import logger
 
 logger = logger.getChild(__name__)
@@ -17,6 +17,15 @@ def _update_import_on_remote(stage, remote, jobs):
     stage.outs[0].transfer(url, odb=odb, jobs=jobs, update=True)
 
 
+def _check_local_changes(stage):
+    for out in stage.outs:
+        if out.has_local_changes():
+            raise DvcException(
+                f"Cannot update '{out}' because it has local changes. "
+                "Move it aside and retry the update."
+            )
+
+
 def update_import(
     stage,
     rev=None,
@@ -30,17 +39,18 @@ def update_import(
 
     frozen = stage.frozen
     stage.frozen = False
-    changed = stage.changed()
-
     try:
+        changed = stage.changed()
         if to_remote:
             _update_import_on_remote(stage, remote, jobs)
         else:
+            if changed or force:
+                _check_local_changes(stage)
             stage.reproduce(no_download=no_download, jobs=jobs, force=force)
-    finally:
         if no_download and changed:
             # Avoid retaining stale information
             stage.outs[0].clear()
+    finally:
         stage.frozen = frozen
 
 
